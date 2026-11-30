@@ -229,9 +229,14 @@ fn lines(
                 .truncate(),
             )
     });
+    let hovered = ui.lyrics_hovered;
     div()
+        .id("lyrics")
         .relative()
         .size_full()
+        .on_hover(listen(cx, |app, hovered: &bool, _, _| {
+            app.ui.lyrics_hovered = *hovered;
+        }))
         .child(
             div()
                 .id("lyrics-lines")
@@ -240,11 +245,10 @@ fn lines(
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
-                .on_hover(listen(cx, |app, hovered: &bool, _, _| {
-                    app.ui.lyrics_hovered = *hovered;
-                }))
                 .children(rows),
         )
-        .vertical_scrollbar(&scroll)
+        // Following the sung line moves the scroll offset, which would flash the scrollbar
+        // on every line, so it only shows while the pointer is over the lyrics.
+        .when(hovered, |lyrics| lyrics.vertical_scrollbar(&scroll))
         .into_any_element()
 }
