@@ -19,6 +19,9 @@ pub(crate) struct SliderSpec {
     pub(crate) max: f32,
     /// Distance between the values the slider stops at.
     pub(crate) step: f32,
+    /// Smallest difference from the setting that moves the slider while it isn't being dragged.
+    /// Moving it redraws the window, so a setting that changes every frame needs a coarser one.
+    pub(crate) resync: f32,
     /// Called with each new value, and whether the user has let go of the slider.
     pub(crate) on_change: fn(&mut ViperApp, f32, bool),
 }
@@ -42,6 +45,7 @@ pub(crate) fn bound_slider(
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> Entity<SliderState> {
+    let resync = spec.resync;
     let slider = slot.get_or_insert_with(|| {
         let state = cx.new(|_| {
             SliderState::new()
@@ -74,7 +78,7 @@ pub(crate) fn bound_slider(
         }
     });
     let state = slider.state.clone();
-    if !slider.dragging.get() && state.read(cx).value().end() != value {
+    if !slider.dragging.get() && (state.read(cx).value().end() - value).abs() >= resync {
         state.update(cx, |state, cx| state.set_value(value, window, cx));
     }
     state

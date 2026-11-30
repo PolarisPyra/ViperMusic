@@ -490,6 +490,7 @@ fn zoom_slider(
             min: MIN_ZOOM,
             max: MAX_ZOOM,
             step: ZOOM_STEP,
+            resync: ZOOM_STEP * 0.5,
             on_change: |app, zoom, released| {
                 app.settings.ui_zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
                 if released {

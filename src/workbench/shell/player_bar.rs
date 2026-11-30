@@ -5,18 +5,14 @@ use crate::{
         playback::RepeatMode,
     },
     shared::ui::{
-        controls::{
-            describe_button, horizontal_fraction, listen, measure, sz, tooltip, unzoomed,
-            DragPreview,
-        },
+        controls::{describe_button, horizontal_fraction, measure, sz, tooltip, unzoomed},
         icons::{icon, IconName},
         slider::{bound_slider, SliderSpec},
         theme::{self, Palette},
     },
 };
 use gpui::{
-    div, img, prelude::*, px, relative, AnyElement, ClickEvent, Context, Div, DragMoveEvent,
-    FontWeight, Role, Window,
+    div, img, prelude::*, px, relative, AnyElement, ClickEvent, Context, FontWeight, Window,
 };
 use gpui_component::{
     button::{Button, ButtonRounded, ButtonVariants},
@@ -35,6 +31,8 @@ const TRACK_ART_SIZE: f32 = 68.0;
 const TIME_LABEL_WIDTH: f32 = 38.0;
 /// Shortest wait between repaints while playing, about 60 fps.
 const MIN_PLAYING_REPAINT: Duration = Duration::from_millis(16);
+/// Finest position the seek bar can be dragged to, as a fraction of the track.
+const SEEK_STEP: f32 = 0.0001;
 /// Steps the seek knob is redrawn in, per physical pixel.
 const KNOB_STEPS_PER_PIXEL: f64 = 4.0;
 /// Furthest the seek clock may drift from the decoder before it jumps to it, as after a seek.
@@ -79,9 +77,6 @@ impl SeekClock {
     }
 }
 
-/// Marks a drag of the seek bar's knob.
-struct SeekDrag;
-
 /// What the transport needs to know about playback for one frame.
 struct Transport {
     current: Option<usize>,
@@ -108,7 +103,6 @@ pub(in crate::workbench) fn render(
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
-    finish_drags(app, cx);
     let colors = theme::colors(cx);
     let mut transport = {
         let playback = app.playback();
@@ -322,7 +316,7 @@ pub(in crate::workbench) fn render(
         }),
     );
 
-    let seek = seek_row(app, &transport, duration, window.scale_factor(), colors, cx);
+    let seek = seek_row(app, &transport, duration, window, colors, cx);
     div()
         .id("scrubber-controls")
         .flex()
@@ -337,16 +331,6 @@ pub(in crate::workbench) fn render(
         .child(row)
         .child(seek)
         .into_any_element()
-}
-
-/// Apply a seek or volume drag that has just been let go.
-fn finish_drags(app: &mut ViperApp, cx: &Context<ViperApp>) {
-    if cx.has_active_drag() {
-        return;
-    }
-    if let Some((track, fraction)) = app.ui.seek_preview.take() {
-        seek_to(app, track, fraction);
-    }
 }
 
 /// Seek `track` to `fraction` of its length, unless another track has started since the drag began.
@@ -529,6 +513,7 @@ fn volume_control(
             min: 0.0,
             max: 100.0,
             step: 1.0,
+            resync: 0.5,
             on_change: |app, volume, released| {
                 app.settings.volume = volume.round().clamp(0.0, 100.0) as u8;
                 app.playback().set_volume(app.settings.volume);
@@ -572,31 +557,17 @@ fn volume_control(
         .into_any_element()
 }
 
-/// The slider knob at `fraction` along its track.
-fn knob(fraction: f32, colors: Palette) -> Div {
-    div()
-        .absolute()
-        .top(px(-4.5))
-        .left(relative(fraction))
-        .ml(px(-3.0))
-        .w(px(6.0))
-        .h(px(12.0))
-        .rounded(px(3.0))
-        .bg(colors.text)
-}
-
 /// The seek bar with the elapsed time and the track length on either side.
 fn seek_row(
     app: &mut ViperApp,
     transport: &Transport,
     duration: Option<Duration>,
-    scale_factor: f32,
+    window: &mut Window,
     colors: Palette,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
     let max_seconds = duration.map_or(0.0, |duration| duration.as_secs_f64());
     let can_seek = max_seconds > 0.0;
-    let current = transport.current;
     // Dragging previews the target time; the decoder seeks once on release.
     let shown = app
         .ui
@@ -610,21 +581,53 @@ fn seek_row(
     } else {
         0.0
     };
+    let pixels = f64::from(f32::from(app.ui.seek_bounds.get().size.width) * window.scale_factor());
+    // The knob moves in steps of a fraction of a pixel, so it is redrawn no more often than that.
+    let knob_step = if pixels > 0.0 {
+        (1.0 / (pixels * KNOB_STEPS_PER_PIXEL)) as f32
+    } else {
+        0.0
+    };
     if transport.playing {
-        // Repaint when the time label's second changes or the knob next moves a fraction of a
-        // pixel, not at a fixed rate: a long track moves the knob a pixel only every second or so.
+        // Repaint when the time label's second changes or the knob next moves, not at a fixed
+        // rate: a long track moves the knob a pixel only every second or so.
         let position = shown.as_secs_f64();
         let mut next_change = 1.0 - position.fract();
-        let pixels = f64::from(f32::from(app.ui.seek_bounds.get().size.width) * scale_factor);
-        if can_seek && pixels > 0.0 {
-            let seconds_per_step = max_seconds / (pixels * KNOB_STEPS_PER_PIXEL);
+        if can_seek && knob_step > 0.0 {
+            let seconds_per_step = max_seconds * f64::from(knob_step);
             next_change = next_change.min(seconds_per_step - position % seconds_per_step);
         }
         app.repaint
             .request_repaint_after(Duration::from_secs_f64(next_change).max(MIN_PLAYING_REPAINT));
     }
+    let state = bound_slider(
+        &mut app.ui.seek_slider,
+        SliderSpec {
+            min: 0.0,
+            max: 1.0,
+            step: SEEK_STEP,
+            resync: knob_step,
+            on_change: |app, fraction, released| {
+                // The drag stays with the track it began on.
+                let track = match app.ui.seek_preview {
+                    Some((track, _)) => Some(track),
+                    None => app.playback().current,
+                };
+                if released {
+                    app.ui.seek_preview = None;
+                    if let Some(track) = track {
+                        seek_to(app, track, fraction);
+                    }
+                } else {
+                    app.ui.seek_preview = track.map(|track| (track, fraction));
+                }
+            },
+        },
+        fraction,
+        window,
+        cx,
+    );
     let hover = app.ui.seek_hover.filter(|_| can_seek);
-    let bounds = std::rc::Rc::clone(&app.ui.seek_bounds);
     let hover_bounds = std::rc::Rc::clone(&app.ui.seek_bounds);
     let time_label = |text: String| {
         div()
@@ -636,36 +639,20 @@ fn seek_row(
     };
     let bar = div()
         .id("player-seek-bar")
-        .role(Role::Slider)
-        .aria_label("Playback position")
         .relative()
         .flex_1()
-        .h(sz(14.0))
         .flex()
         .items_center()
         .child(measure(&app.ui.seek_bounds))
         .child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(3.0))
-                .rounded(px(2.0))
-                .bg(colors.surface)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(fraction))
-                        .rounded(px(2.0))
-                        .bg(colors.accent),
-                )
-                .when(transport.current.is_some() && duration.is_some(), |track| {
-                    track.child(knob(fraction, colors))
-                }),
+            Slider::new(&state)
+                .disabled(!can_seek)
+                .accessibility_label("Playback position"),
         )
         .children(hover.map(|at| {
             div()
                 .absolute()
-                .bottom(sz(18.0))
+                .bottom(sz(22.0))
                 .left(relative(at))
                 .ml(sz(-20.0))
                 .w(sz(40.0))
@@ -687,47 +674,19 @@ fn seek_row(
                 )
         }))
         .when(can_seek, |bar| {
-            bar.cursor_pointer()
-                .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
-                    if let Some(track) = current {
-                        seek_to(
-                            app,
-                            track,
-                            horizontal_fraction(bounds.get(), event.position()),
-                        );
-                    }
+            bar.on_mouse_move(
+                cx.listener(move |app, event: &gpui::MouseMoveEvent, _, cx| {
+                    app.ui.seek_hover =
+                        Some(horizontal_fraction(hover_bounds.get(), event.position));
                     cx.notify();
-                }))
-                .on_mouse_move(
-                    cx.listener(move |app, event: &gpui::MouseMoveEvent, _, cx| {
-                        app.ui.seek_hover =
-                            Some(horizontal_fraction(hover_bounds.get(), event.position));
-                        cx.notify();
-                    }),
-                )
-                .on_hover(cx.listener(|app, hovered: &bool, _, cx| {
-                    if !hovered {
-                        app.ui.seek_hover = None;
-                        cx.notify();
-                    }
-                }))
-                .on_drag(SeekDrag, |_, _, _, cx| cx.new(|_| DragPreview(None)))
-                .on_drag_move(listen(
-                    cx,
-                    move |app, event: &DragMoveEvent<SeekDrag>, _, _| {
-                        // The drag stays with the track it began on.
-                        let track = app
-                            .ui
-                            .seek_preview
-                            .map_or(current, |(track, _)| Some(track));
-                        app.ui.seek_preview = track.map(|track| {
-                            (
-                                track,
-                                horizontal_fraction(event.bounds, event.event.position),
-                            )
-                        });
-                    },
-                ))
+                }),
+            )
+            .on_hover(cx.listener(|app, hovered: &bool, _, cx| {
+                if !hovered {
+                    app.ui.seek_hover = None;
+                    cx.notify();
+                }
+            }))
         });
     div()
         .flex()
