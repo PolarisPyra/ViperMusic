@@ -8,7 +8,7 @@ use crate::{
         theme, toasts,
     },
 };
-use gpui::{div, prelude::*, AnyElement, Context, Window};
+use gpui::{div, prelude::*, AnyElement, Context, MouseButton, MouseDownEvent, Window};
 
 /// Draw the application shell, the active page and any open dialogs.
 ///
@@ -39,6 +39,14 @@ pub(crate) fn render(
         .id("viper")
         .track_focus(&app.focus)
         .key_context("Viper")
+        // Pressing a focusable element focuses it with any button, but buttons only stop that for
+        // the left one, so a right or middle click left them focused and showing a focus ring.
+        // Text fields still take focus, so their right-click menu edits the field clicked.
+        .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, window, cx| {
+            if event.button != MouseButton::Left && !app.inputs.contain(event.position, cx) {
+                window.prevent_default();
+            }
+        }))
         .on_key_down(cx.listener(|app, event, window, cx| {
             if app.handle_shortcut(event, window, cx) {
                 cx.stop_propagation();

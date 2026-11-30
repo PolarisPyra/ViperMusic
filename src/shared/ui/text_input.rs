@@ -1,6 +1,8 @@
 //! Text fields of the open window, created on first draw and copied into the model as they change.
 use crate::app::ViperApp;
-use gpui::{AppContext, Context, Entity, Focusable, SharedString, Subscription, Window};
+use gpui::{
+    App, AppContext, Context, Entity, Focusable, Pixels, Point, SharedString, Subscription, Window,
+};
 use gpui_component::input::{InputEvent, InputState};
 use std::collections::HashMap;
 
@@ -123,6 +125,17 @@ impl TextInputs {
         if let Some((state, _)) = self.fields.get(key) {
             state.update(cx, |state, cx| state.focus(window, cx));
         }
+    }
+
+    /// Whether `point` lies within a text field as it was last drawn.
+    ///
+    /// # Arguments
+    /// * `point` - Window position, such as where the pointer was pressed.
+    /// * `cx` - Application context.
+    pub(crate) fn contain(&self, point: Point<Pixels>, cx: &App) -> bool {
+        self.fields
+            .values()
+            .any(|(state, _)| state.read(cx).input_bounds().contains(&point))
     }
 
     /// Forget the fields whose keys start with `prefix`, such as when their dialog closes.
