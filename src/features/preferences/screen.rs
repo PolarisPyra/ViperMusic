@@ -144,7 +144,7 @@ fn category_tabs(selected: Category, _colors: Palette, cx: &Context<ViperApp>) -
     TabBar::new("preferences-category-tabs")
         .pill()
         .selected_index(selected_index)
-        .children(Category::ALL.map(|category| Tab::new().label(category.label())))
+        .children(Category::ALL.map(|category| Tab::new().label(category.label()).cursor_pointer()))
         .on_click(listen(cx, |app, index: &usize, _, _| {
             app.preferences.category = Category::ALL.get(*index).copied();
         }))
@@ -382,6 +382,7 @@ fn choice_row(
     choose: impl Fn(&mut ViperApp) + 'static,
 ) -> Radio {
     Radio::new(id)
+        .cursor_pointer()
         .label(text)
         .checked(selected)
         .on_click(listen(cx, move |app, _: &bool, _, _| choose(app)))
@@ -397,6 +398,7 @@ fn checkbox(
     set: impl Fn(&mut Settings, bool) + 'static,
 ) -> Checkbox {
     Checkbox::new(id)
+        .when(enabled, |checkbox| checkbox.cursor_pointer())
         .label(text)
         .checked(checked)
         .disabled(!enabled)
@@ -508,9 +510,11 @@ fn zoom_slider(
         .gap(sz(12.0))
         .mb(sz(4.0))
         .child(
-            div()
-                .w(sz(240.0))
-                .child(Slider::new(&state).accessibility_label("Interface scale")),
+            div().w(sz(240.0)).child(
+                Slider::new(&state)
+                    .accessibility_label("Interface scale")
+                    .cursor_pointer(),
+            ),
         )
         .child(label(format!("{:.0}%", zoom * 100.0), 13.0, colors.text))
         .into_any_element()

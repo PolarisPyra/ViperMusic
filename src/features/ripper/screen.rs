@@ -187,6 +187,7 @@ fn header(ripper: &RipperFeature, colors: Palette, cx: &Context<ViperApp>) -> Di
         .collect::<Vec<Drive>>();
     let weak = cx.weak_entity();
     let drive_menu = Button::new("ripper-drive")
+        .when(selectable, |button| button.cursor_pointer())
         .label(selected.as_ref().map_or("No drive", Drive::name).to_owned())
         .outline()
         .small()
@@ -452,6 +453,7 @@ fn lookup_notice(session: &Session, colors: Palette, cx: &Context<ViperApp>) -> 
                         ))
                         .child(
                             Button::new("ripper-release")
+                                .cursor_pointer()
                                 .label(labels[chosen].clone())
                                 .outline()
                                 .small()
@@ -703,6 +705,7 @@ fn track_list(
                         .tooltip(tooltip("Rip this track"))
                         .child(
                             Checkbox::new(("ripper-include", index))
+                                .cursor_pointer()
                                 .checked(include)
                                 .on_click(listen(cx, move |app, checked: &bool, _, _| {
                                     edit_session(app, |session| {
@@ -759,6 +762,7 @@ fn track_list(
                         }))
                         .child(
                             Checkbox::new("ripper-include-all")
+                                .cursor_pointer()
                                 .checked(all)
                                 .on_click(listen(cx, |app, checked: &bool, _, _| {
                                     edit_session(app, |session| {
@@ -875,6 +879,7 @@ fn rip_footer(
                         .tooltip(tooltip("Eject the disc once every track is ripped"))
                         .child(
                             Checkbox::new("ripper-eject-when-done")
+                                .cursor_pointer()
                                 .label("Eject when done")
                                 .checked(ripper.eject_when_done)
                                 .on_click(listen(cx, |app, checked: &bool, _, _| {

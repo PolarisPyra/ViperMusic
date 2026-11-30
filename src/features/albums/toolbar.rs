@@ -37,6 +37,7 @@ pub(super) fn render(
     let layout = app.settings.album_layout;
     let weak = cx.weak_entity();
     let sort = Button::new("album-sort")
+        .cursor_pointer()
         .label(active.label())
         .outline()
         .dropdown_caret(true)
@@ -136,6 +137,7 @@ fn view_button(
     _colors: Palette,
 ) -> Button {
     Button::new(id)
+        .cursor_pointer()
         .ghost()
         .icon(inherited_icon(name, 18.0))
         .selected(selected)

@@ -384,6 +384,7 @@ fn transport_button(
     colors: Palette,
 ) -> Button {
     Button::new(id)
+        .when(enabled, |button| button.cursor_pointer())
         .ghost()
         .icon(icon(
             name,
@@ -414,6 +415,7 @@ fn play_button(
     };
     let description = if transport.playing { "Pause" } else { "Play" };
     let button = Button::new("player-play-pause")
+        .when(transport.play_enabled, |button| button.cursor_pointer())
         .when(has_current, |button| button.primary())
         .when(!has_current, |button| button.secondary())
         .rounded(ButtonRounded::Size(px(999.0)))
@@ -541,9 +543,11 @@ fn volume_control(
         window,
         cx,
     );
-    let slider = div()
-        .flex_1()
-        .child(Slider::new(&state).accessibility_label("Volume"));
+    let slider = div().flex_1().child(
+        Slider::new(&state)
+            .accessibility_label("Volume")
+            .cursor_pointer(),
+    );
     div()
         .absolute()
         .left(sz(left))

@@ -198,6 +198,7 @@ fn lookup(
             ))
             .child(
                 Button::new("tag-editor-release")
+                    .when(!busy, |button| button.cursor_pointer())
                     .label(selected)
                     .outline()
                     .small()

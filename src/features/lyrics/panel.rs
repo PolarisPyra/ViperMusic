@@ -132,6 +132,7 @@ fn toggle(open: bool, cx: &mut Context<ViperApp>) -> AnyElement {
         .h(sz(TOGGLE_ROW_HEIGHT))
         .child(
             Button::new("lyrics-toggle")
+                .cursor_pointer()
                 .ghost()
                 .small()
                 .label("View Lyrics")

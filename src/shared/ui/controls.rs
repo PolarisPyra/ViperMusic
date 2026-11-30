@@ -162,6 +162,7 @@ pub(crate) fn action_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
+        .when(enabled, |button| button.cursor_pointer())
         .secondary()
         .label(text)
         .disabled(!enabled)
@@ -187,6 +188,7 @@ pub(crate) fn primary_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
+        .when(enabled, |button| button.cursor_pointer())
         .primary()
         .label(text)
         .disabled(!enabled)
@@ -212,6 +214,7 @@ pub(crate) fn icon_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
+        .cursor_pointer()
         .ghost()
         .icon(name)
         .accessibility_label(description)

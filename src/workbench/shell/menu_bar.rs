@@ -117,6 +117,7 @@ fn menu(
 ) -> impl IntoElement {
     let weak = weak.clone();
     Button::new(id)
+        .cursor_pointer()
         .label(title)
         .ghost()
         .small()

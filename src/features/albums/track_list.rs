@@ -280,6 +280,7 @@ fn preferences(
     let stars = {
         let key = key.clone();
         Rating::new("album-rating")
+            .cursor_pointer()
             .value(usize::from(rating))
             .color(colors.warning)
             .on_click(listen(cx, move |app, value: &usize, _, _| {
@@ -300,6 +301,7 @@ fn preferences(
         "Add to favorites"
     };
     let heart = Button::new("album-favorite")
+        .cursor_pointer()
         .ghost()
         .ml(sz(6.0))
         .icon(icon(

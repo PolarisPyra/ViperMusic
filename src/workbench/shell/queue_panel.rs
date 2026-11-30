@@ -261,6 +261,7 @@ fn queue_row(
         )
         .child(
             Button::new(("remove-queued", index))
+                .cursor_pointer()
                 .ghost()
                 .xsmall()
                 .flex_none()
