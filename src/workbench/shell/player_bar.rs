@@ -19,7 +19,7 @@ use gpui_base::{motion::spring, Slider as BaseSlider, SliderIndicator, SliderThu
 use gpui_component::{
     button::{Button, ButtonRounded, ButtonVariants},
     slider::SliderState,
-    ActiveTheme, Disableable,
+    ActiveTheme, Disableable, Sizable, Size,
 };
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,8 @@ const TIME_LABEL_WIDTH: f32 = 38.0;
 const MIN_PLAYING_REPAINT: Duration = Duration::from_millis(16);
 /// Height of the player bar sliders' groove, in logical pixels.
 const TRACK_HEIGHT: f32 = 4.0;
+/// Size of the play and pause icon, at 100% zoom.
+const PLAY_ICON_SIZE: f32 = 24.0;
 /// Size of the volume icon, at 100% zoom.
 const VOLUME_ICON_SIZE: f32 = 17.0;
 /// Diameter of a resting slider knob.
@@ -43,8 +45,8 @@ const KNOB_SIZE: f32 = 12.0;
 const KNOB_GROWTH: f32 = 2.0;
 /// Width of the halo around a hovered knob.
 const KNOB_HALO: f32 = 4.0;
-/// Diameter of the dot in the middle of the knob.
-const KNOB_DOT: f32 = 4.0;
+/// Width of the accent ring around the dark middle of the knob.
+const KNOB_RING: f32 = 2.0;
 /// How much accent the sliders' gradient starts with, the rest being the groove behind it.
 const GRADIENT_START: f32 = 0.85;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
@@ -225,7 +227,7 @@ pub(in crate::workbench) fn render(
             }))
         }),
     );
-    row = row.child(play_button(&transport, center, colors, cx));
+    row = row.child(play_button(&transport, center, colors, window, cx));
     row = row.child(
         place(
             transport_button(
@@ -402,6 +404,7 @@ fn play_button(
     transport: &Transport,
     center: f32,
     colors: Palette,
+    window: &Window,
     cx: &mut Context<ViperApp>,
 ) -> Button {
     let has_current = transport.current.is_some();
@@ -420,13 +423,17 @@ fn play_button(
         .when(has_current, |button| button.primary())
         .when(!has_current, |button| button.secondary())
         .rounded(ButtonRounded::Size(px(999.0)))
+        // Icon-only buttons size their icon from the button size, three quarters of it.
+        .with_size(Size::Size(
+            sz(PLAY_ICON_SIZE / 0.75).to_pixels(window.rem_size()),
+        ))
         .icon(icon(
             if transport.playing {
                 IconName::Pause
             } else {
                 IconName::Play
             },
-            24.0,
+            PLAY_ICON_SIZE,
             if has_current {
                 colors.on_accent
             } else {
@@ -691,7 +698,12 @@ fn knob_slider(
                 .items_center()
                 .justify_center()
                 .bg(colors.accent)
-                .child(div().size(px(KNOB_DOT)).rounded_full().bg(colors.on_accent)),
+                .child(
+                    div()
+                        .size(px(knob - KNOB_RING * 2.0))
+                        .rounded_full()
+                        .bg(colors.on_accent),
+                ),
         );
     // The gradient spans the whole bar; the elapsed part shows as much of it as has played.
     let filled = div()
