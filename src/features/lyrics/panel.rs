@@ -8,7 +8,9 @@ use crate::{
     },
     workbench::WorkbenchUi,
 };
-use gpui::{div, prelude::*, px, AnyElement, Context, CursorStyle, DragMoveEvent, FontWeight};
+use gpui::{
+    div, prelude::*, px, AnyElement, Context, CursorStyle, DragMoveEvent, FontWeight, ScrollEvent,
+};
 use gpui_component::{
     button::{Button, ButtonVariants},
     scroll::ScrollableElement,
@@ -223,13 +225,19 @@ fn lines(
                 .truncate(),
             )
     });
-    let hovered = ui.lyrics_hovered;
+    let scrolled = ui.lyrics_scrolled;
     div()
         .id("lyrics")
         .relative()
         .size_full()
         .on_hover(listen(cx, |app, hovered: &bool, _, _| {
             app.ui.lyrics_hovered = *hovered;
+            if !*hovered {
+                app.ui.lyrics_scrolled = false;
+            }
+        }))
+        .on_scroll(listen(cx, |app, _: &ScrollEvent, _, _| {
+            app.ui.lyrics_scrolled = true;
         }))
         .child(
             div()
@@ -241,8 +249,8 @@ fn lines(
                 .track_scroll(&scroll)
                 .children(rows),
         )
-        // Following the sung line moves the scroll offset, which would flash the scrollbar
-        // on every line, so it only shows while the pointer is over the lyrics.
-        .when(hovered, |lyrics| lyrics.vertical_scrollbar(&scroll))
+        // The scrollbar shows whenever the scroll offset moves, including when the lyrics follow
+        // the sung line, so it is only drawn once the user scrolls them by hand.
+        .when(scrolled, |lyrics| lyrics.vertical_scrollbar(&scroll))
         .into_any_element()
 }

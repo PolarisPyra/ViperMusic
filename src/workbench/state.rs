@@ -89,6 +89,8 @@ pub(crate) struct WorkbenchUi {
     pub(crate) seek_clock: crate::workbench::shell::player_bar::SeekClock,
     /// Where the seek bar was last drawn, to turn clicks into positions.
     pub(crate) seek_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The seek bar, whose value is the position as a fraction of the track.
+    pub(crate) seek_slider: Option<crate::shared::ui::slider::BoundSlider>,
     /// The volume slider in the player bar.
     pub(crate) volume_slider: Option<crate::shared::ui::slider::BoundSlider>,
     /// The interface scale slider in Preferences.
@@ -105,6 +107,9 @@ pub(crate) struct WorkbenchUi {
     pub(crate) lyrics_resizing: bool,
     /// Whether the pointer is over the lyrics, which stops them following playback.
     pub(crate) lyrics_hovered: bool,
+    /// Whether the user has scrolled the lyrics since the pointer came over them, which shows
+    /// their scrollbar.
+    pub(crate) lyrics_scrolled: bool,
     /// Track and line the lyrics last scrolled to.
     pub(crate) lyrics_followed: Option<(Option<usize>, Option<usize>)>,
     pub(crate) albums_scroll: UniformListScrollHandle,
