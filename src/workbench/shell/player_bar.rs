@@ -40,13 +40,11 @@ const PLAY_ICON_SIZE: f32 = 24.0;
 /// Size of the volume icon, at 100% zoom.
 const VOLUME_ICON_SIZE: f32 = 17.0;
 /// Diameter of a resting slider knob.
-const KNOB_SIZE: f32 = 16.0;
+const KNOB_SIZE: f32 = 14.0;
 /// How much the knob grows when hovered, and again when dragged.
 const KNOB_GROWTH: f32 = 2.0;
 /// Width of the halo around a hovered knob.
 const KNOB_HALO: f32 = 4.0;
-/// Width of the accent ring around the lilac middle of the knob.
-const KNOB_RING: f32 = 4.0;
 /// How much accent the sliders' gradient starts with, the rest being the groove behind it.
 const GRADIENT_START: f32 = 0.85;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
@@ -692,19 +690,7 @@ fn knob_slider(
         .size(px(frame))
         .cursor_pointer()
         .child(disc(knob + KNOB_HALO * 2.0 * halo).bg(colors.accent.opacity(0.3 * halo)))
-        .child(
-            disc(knob)
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(colors.accent)
-                .child(
-                    div()
-                        .size(px(knob - KNOB_RING * 2.0))
-                        .rounded_full()
-                        .bg(colors.subtle),
-                ),
-        );
+        .child(disc(knob).bg(colors.accent));
     // The gradient spans the whole bar; the elapsed part shows as much of it as has played.
     let filled = div()
         .absolute()
