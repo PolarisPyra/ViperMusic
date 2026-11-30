@@ -3,6 +3,18 @@
 All notable changes to Viper Music are documented here, for the people who use it.
 Each release adds its notes at the top; see docs/release.md.
 
+## [26.11.13] - 2026-11-29
+
+### Changed
+
+- Buttons, sliders, the tabs and choices in Preferences, album rating stars, progress bars, and error messages have a refreshed, consistent look. Error messages now close on their own after about five seconds instead of ten.
+- Buttons, sliders, checkboxes, tabs, and rating stars show a pointing-hand cursor when the pointer is over them, like albums and songs already did.
+
+### Fixed
+
+- The lyrics scrollbar no longer flashes each time the lyrics move to the next line.
+- Right-clicking a button no longer leaves it highlighted as if selected.
+
 ## [26.11.12] - 2026-11-13
 
 ### Fixed
