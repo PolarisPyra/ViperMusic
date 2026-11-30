@@ -44,8 +44,8 @@ const KNOB_GROWTH: f32 = 2.0;
 const KNOB_HALO: f32 = 4.0;
 /// Diameter of the dot in the middle of the knob.
 const KNOB_DOT: f32 = 4.0;
-/// Pieces the seek bar's gradient is drawn in, each blending two of its colors.
-const GRADIENT_SEGMENTS: usize = 6;
+/// How much accent the seek bar's gradient starts with, the rest being the groove behind it.
+const GRADIENT_START: f32 = 0.85;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
 const SEEK_STEP: f32 = 0.0001;
 /// Steps the seek knob is redrawn in, per physical pixel.
@@ -588,9 +588,9 @@ struct SeekLook {
 
 /// The seek bar, built from the component library's slider parts with a knob of its own.
 ///
-/// The bar holds a gradient through the theme's hues, from its secondary color at the start to
-/// its accent at the end, which the elapsed part reveals. The knob takes the gradient's color
-/// where it sits, grows a halo while the pointer is over the bar, and swells while dragged.
+/// The elapsed part is the theme's accent, deepening gently toward the start of the bar. The
+/// knob is the accent too; it grows a halo while the pointer is over the bar and swells while
+/// dragged.
 ///
 /// # Arguments
 /// * `state` - The slider's state.
@@ -623,7 +623,6 @@ fn seek_slider(
     // Whole device pixels keep the knob's edges sharp.
     let snap = |length: f32| (length * scale).round() / scale;
     let center = snap(look.fraction * look.width);
-    let tint = gradient_color(colors, look.fraction);
     // The frame keeps its largest size and place while the knob and halo grow inside it, so the
     // animation never shifts the knob's center.
     let frame = KNOB_SIZE + KNOB_GROWTH * 2.0 + KNOB_HALO * 2.0;
@@ -643,29 +642,15 @@ fn seek_slider(
         .top(px(snap((SEEK_TRACK_HEIGHT - frame) * 0.5)))
         .size(px(frame))
         .cursor_pointer()
-        .child(disc(knob + KNOB_HALO * 2.0 * halo).bg(tint.opacity(0.3 * halo)))
+        .child(disc(knob + KNOB_HALO * 2.0 * halo).bg(colors.accent.opacity(0.3 * halo)))
         .child(
             disc(knob)
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(tint)
+                .bg(colors.accent)
                 .child(div().size(px(KNOB_DOT)).rounded_full().bg(colors.on_accent)),
         );
-    let last = GRADIENT_SEGMENTS - 1;
-    let segments = (0..GRADIENT_SEGMENTS).map(|index| {
-        let at = |index: usize| gradient_color(colors, index as f32 / GRADIENT_SEGMENTS as f32);
-        div()
-            .flex_1()
-            .h_full()
-            .when(index == 0, |segment| segment.rounded_l_full())
-            .when(index == last, |segment| segment.rounded_r_full())
-            .bg(linear_gradient(
-                90.0,
-                linear_color_stop(at(index), 0.0),
-                linear_color_stop(at(index + 1), 1.0),
-            ))
-    });
     // The gradient spans the whole bar; the elapsed part shows as much of it as has played.
     let filled = div()
         .absolute()
@@ -674,7 +659,17 @@ fn seek_slider(
         .h_full()
         .w(px(center))
         .overflow_hidden()
-        .child(div().flex().h_full().w(px(look.width)).children(segments));
+        .child(
+            div()
+                .h_full()
+                .w(px(look.width))
+                .rounded_full()
+                .bg(linear_gradient(
+                    90.0,
+                    linear_color_stop(dimmed(colors), 0.0),
+                    linear_color_stop(colors.accent, 1.0),
+                )),
+        );
     BaseSlider::new(state)
         .disabled(!look.enabled)
         .accessibility_label("Playback position")
@@ -704,20 +699,12 @@ fn seek_slider(
         .into_any_element()
 }
 
-/// The seek bar's color at `at`, from the theme's secondary color at 0 to its accent at 1.
+/// The dimmer shade of the accent that the seek bar's gradient starts from.
 ///
-/// The hue turns the short way around the color wheel, so colors far apart pass through the
-/// hues between them instead of fading through gray.
-fn gradient_color(colors: Palette, at: f32) -> Hsla {
-    let (from, to) = (colors.secondary, colors.accent);
-    let turn = (to.h - from.h + 1.5).rem_euclid(1.0) - 0.5;
-    let mix = |start: f32, end: f32| start + (end - start) * at;
-    Hsla {
-        h: (from.h + turn * at).rem_euclid(1.0),
-        s: mix(from.s, to.s),
-        l: mix(from.l, to.l),
-        a: mix(from.a, to.a),
-    }
+/// Mixing toward the groove, rather than darkening, keeps the accent's own hue: a pale accent
+/// darkened in HSL turns more saturated and drifts toward red.
+fn dimmed(colors: Palette) -> Hsla {
+    colors.surface.blend(colors.accent.opacity(GRADIENT_START))
 }
 
 /// The seek bar with the elapsed time and the track length on either side.
