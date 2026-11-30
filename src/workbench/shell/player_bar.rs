@@ -13,7 +13,7 @@ use crate::{
 };
 use gpui::{
     div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, AnyElement, ClickEvent,
-    Context, Entity, FontWeight, Window,
+    Context, Entity, FontWeight, Hsla, Window,
 };
 use gpui_base::{motion::spring, Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::{
@@ -44,6 +44,8 @@ const KNOB_GROWTH: f32 = 2.0;
 const KNOB_HALO: f32 = 4.0;
 /// Diameter of the dot in the middle of the knob.
 const KNOB_DOT: f32 = 4.0;
+/// Pieces the seek bar's gradient is drawn in, each blending two of its colors.
+const GRADIENT_SEGMENTS: usize = 6;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
 const SEEK_STEP: f32 = 0.0001;
 /// Steps the seek knob is redrawn in, per physical pixel.
@@ -586,8 +588,9 @@ struct SeekLook {
 
 /// The seek bar, built from the component library's slider parts with a knob of its own.
 ///
-/// The knob is a solid accent disc with a dot in the middle, set on whole device pixels so it
-/// stays sharp. It grows a halo while the pointer is over the bar and swells while dragged.
+/// The bar holds a gradient through the theme's hues, from its secondary color at the start to
+/// its accent at the end, which the elapsed part reveals. The knob takes the gradient's color
+/// where it sits, grows a halo while the pointer is over the bar, and swells while dragged.
 ///
 /// # Arguments
 /// * `state` - The slider's state.
@@ -607,55 +610,71 @@ fn seek_slider(
 ) -> AnyElement {
     let policy = cx.theme().motion_tokens().spring_control;
     let hovered = f32::from(look.hovered || look.dragging);
-    let halo = spring("seek-knob-halo", hovered, policy, window, cx);
+    let halo = spring("seek-knob-halo", hovered, policy, window, cx).clamp(0.0, 1.0);
     let swell = spring(
         "seek-knob-swell",
         f32::from(look.dragging),
         policy,
         window,
         cx,
-    );
+    )
+    .clamp(0.0, 1.0);
     let scale = window.scale_factor();
     // Whole device pixels keep the knob's edges sharp.
     let snap = |length: f32| (length * scale).round() / scale;
     let center = snap(look.fraction * look.width);
+    let tint = gradient_color(colors, look.fraction);
+    // The frame keeps its largest size and place while the knob and halo grow inside it, so the
+    // animation never shifts the knob's center.
+    let frame = KNOB_SIZE + KNOB_GROWTH * 2.0 + KNOB_HALO * 2.0;
+    let disc = |diameter: f32| {
+        div()
+            .absolute()
+            .left(px((frame - diameter) * 0.5))
+            .top(px((frame - diameter) * 0.5))
+            .size(px(diameter))
+            .rounded_full()
+    };
     let knob = KNOB_SIZE + KNOB_GROWTH * (halo + swell);
-    let ring = KNOB_HALO * halo;
-    let outer = knob + ring * 2.0;
     let thumb = SliderThumb::new(state)
         .disabled(!look.enabled)
         .absolute()
-        .left(px(snap(center - outer * 0.5)))
-        .top(px(snap((SEEK_TRACK_HEIGHT - outer) * 0.5)))
-        .size(px(outer))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(colors.accent.opacity(0.25 * halo))
+        .left(px(center - frame * 0.5))
+        .top(px(snap((SEEK_TRACK_HEIGHT - frame) * 0.5)))
+        .size(px(frame))
         .cursor_pointer()
+        .child(disc(knob + KNOB_HALO * 2.0 * halo).bg(tint.opacity(0.3 * halo)))
         .child(
-            div()
+            disc(knob)
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(px(knob))
-                .rounded_full()
-                .bg(colors.accent)
+                .bg(tint)
                 .child(div().size(px(KNOB_DOT)).rounded_full().bg(colors.on_accent)),
         );
+    let last = GRADIENT_SEGMENTS - 1;
+    let segments = (0..GRADIENT_SEGMENTS).map(|index| {
+        let at = |index: usize| gradient_color(colors, index as f32 / GRADIENT_SEGMENTS as f32);
+        div()
+            .flex_1()
+            .h_full()
+            .when(index == 0, |segment| segment.rounded_l_full())
+            .when(index == last, |segment| segment.rounded_r_full())
+            .bg(linear_gradient(
+                90.0,
+                linear_color_stop(at(index), 0.0),
+                linear_color_stop(at(index + 1), 1.0),
+            ))
+    });
+    // The gradient spans the whole bar; the elapsed part shows as much of it as has played.
     let filled = div()
         .absolute()
         .left_0()
         .top_0()
         .h_full()
         .w(px(center))
-        .rounded_full()
-        .bg(linear_gradient(
-            90.0,
-            linear_color_stop(colors.accent.opacity(0.45), 0.0),
-            linear_color_stop(colors.accent, 1.0),
-        ));
+        .overflow_hidden()
+        .child(div().flex().h_full().w(px(look.width)).children(segments));
     BaseSlider::new(state)
         .disabled(!look.enabled)
         .accessibility_label("Playback position")
@@ -683,6 +702,22 @@ fn seek_slider(
                 ),
         )
         .into_any_element()
+}
+
+/// The seek bar's color at `at`, from the theme's secondary color at 0 to its accent at 1.
+///
+/// The hue turns the short way around the color wheel, so colors far apart pass through the
+/// hues between them instead of fading through gray.
+fn gradient_color(colors: Palette, at: f32) -> Hsla {
+    let (from, to) = (colors.secondary, colors.accent);
+    let turn = (to.h - from.h + 1.5).rem_euclid(1.0) - 0.5;
+    let mix = |start: f32, end: f32| start + (end - start) * at;
+    Hsla {
+        h: (from.h + turn * at).rem_euclid(1.0),
+        s: mix(from.s, to.s),
+        l: mix(from.l, to.l),
+        a: mix(from.a, to.a),
+    }
 }
 
 /// The seek bar with the elapsed time and the track length on either side.
