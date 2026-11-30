@@ -11,6 +11,13 @@ pub(crate) struct BoundSlider {
     _subscription: Subscription,
 }
 
+impl BoundSlider {
+    /// Whether the user is dragging the slider.
+    pub(crate) fn dragging(&self) -> bool {
+        self.dragging.get()
+    }
+}
+
 /// Range, step, and handler of a slider bound to the application.
 pub(crate) struct SliderSpec {
     /// Smallest value.

@@ -93,6 +93,10 @@ pub(crate) struct WorkbenchUi {
     pub(crate) seek_slider: Option<crate::shared::ui::slider::BoundSlider>,
     /// The volume slider in the player bar.
     pub(crate) volume_slider: Option<crate::shared::ui::slider::BoundSlider>,
+    /// Where the volume slider was last drawn, to place its knob.
+    pub(crate) volume_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Whether the pointer is over the volume slider.
+    pub(crate) volume_hovered: bool,
     /// The interface scale slider in Preferences.
     pub(crate) zoom_slider: Option<crate::shared::ui::slider::BoundSlider>,
     /// Table and divider being dragged, so the column widths are saved once it is let go.

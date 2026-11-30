@@ -7,7 +7,7 @@ use crate::{
     shared::ui::{
         controls::{describe_button, horizontal_fraction, measure, sz, tooltip, unzoomed},
         icons::{icon, IconName},
-        slider::{bound_slider, SliderSpec},
+        slider::{bound_slider, BoundSlider, SliderSpec},
         theme::{self, Palette},
     },
 };
@@ -18,7 +18,6 @@ use gpui::{
 use gpui_base::{motion::spring, Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::{
     button::{Button, ButtonRounded, ButtonVariants},
-    slider::Slider,
     slider::SliderState,
     ActiveTheme, Disableable,
 };
@@ -34,9 +33,11 @@ const TRACK_ART_SIZE: f32 = 68.0;
 const TIME_LABEL_WIDTH: f32 = 38.0;
 /// Shortest wait between repaints while playing, about 60 fps.
 const MIN_PLAYING_REPAINT: Duration = Duration::from_millis(16);
-/// Height of the seek bar's groove, in logical pixels.
-const SEEK_TRACK_HEIGHT: f32 = 4.0;
-/// Diameter of the resting seek knob.
+/// Height of the player bar sliders' groove, in logical pixels.
+const TRACK_HEIGHT: f32 = 4.0;
+/// Size of the volume icon, at 100% zoom.
+const VOLUME_ICON_SIZE: f32 = 17.0;
+/// Diameter of a resting slider knob.
 const KNOB_SIZE: f32 = 12.0;
 /// How much the knob grows when hovered, and again when dragged.
 const KNOB_GROWTH: f32 = 2.0;
@@ -44,7 +45,7 @@ const KNOB_GROWTH: f32 = 2.0;
 const KNOB_HALO: f32 = 4.0;
 /// Diameter of the dot in the middle of the knob.
 const KNOB_DOT: f32 = 4.0;
-/// How much accent the seek bar's gradient starts with, the rest being the groove behind it.
+/// How much accent the sliders' gradient starts with, the rest being the groove behind it.
 const GRADIENT_START: f32 = 0.85;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
 const SEEK_STEP: f32 = 0.0001;
@@ -543,11 +544,37 @@ fn volume_control(
         window,
         cx,
     );
-    let slider = div().flex_1().child(
-        Slider::new(&state)
-            .accessibility_label("Volume")
-            .cursor_pointer(),
-    );
+    let dragging = app
+        .ui
+        .volume_slider
+        .as_ref()
+        .is_some_and(BoundSlider::dragging);
+    let slider = div()
+        .id("player-volume-bar")
+        .relative()
+        .flex_1()
+        .flex()
+        .items_center()
+        .child(measure(&app.ui.volume_bounds))
+        .child(knob_slider(
+            &state,
+            KnobLook {
+                name: "volume",
+                label: "Volume",
+                fraction: f32::from(volume) / 100.0,
+                width: f32::from(app.ui.volume_bounds.get().size.width),
+                enabled: true,
+                hovered: app.ui.volume_hovered,
+                dragging,
+            },
+            colors,
+            window,
+            cx,
+        ))
+        .on_hover(cx.listener(|app, hovered: &bool, _, cx| {
+            app.ui.volume_hovered = *hovered;
+            cx.notify();
+        }));
     div()
         .absolute()
         .left(sz(left))
@@ -556,16 +583,16 @@ fn volume_control(
         .h(sz(30.0))
         .flex()
         .items_center()
-        .child(
-            div()
-                .flex_none()
-                .w(sz(30.0))
-                .child(icon(volume_icon, 22.0, colors.muted)),
-        )
+        .child(div().flex_none().w(sz(30.0)).child(icon(
+            volume_icon,
+            VOLUME_ICON_SIZE,
+            colors.muted,
+        )))
         .child(slider)
         .child(
             div()
                 .flex_none()
+                .ml(sz(8.0))
                 .w(sz(46.0))
                 .flex()
                 .justify_center()
@@ -576,24 +603,28 @@ fn volume_control(
         .into_any_element()
 }
 
-/// What the seek bar shows for one frame.
-struct SeekLook {
+/// What a player bar slider shows for one frame.
+struct KnobLook {
+    /// Name that keeps the knob's animations apart from other sliders'.
+    name: &'static str,
+    /// Name read out by assistive technology.
+    label: &'static str,
     /// Position of the knob as a fraction of the track.
     fraction: f32,
     /// Width of the bar at the last frame, in logical pixels.
     width: f32,
-    /// Whether a track that can be sought is loaded.
+    /// Whether the slider can be moved.
     enabled: bool,
-    /// Whether the pointer is over the bar.
+    /// Whether the pointer is over the slider.
     hovered: bool,
     /// Whether the knob is being dragged.
     dragging: bool,
 }
 
-/// The seek bar, built from the component library's slider parts with a knob of its own.
+/// A player bar slider, built from the component library's slider parts with a knob of its own.
 ///
-/// The elapsed part is the theme's accent, deepening gently toward the start of the bar. The
-/// knob is the accent too; it grows a halo while the pointer is over the bar and swells while
+/// The filled part is the theme's accent, deepening gently toward the start of the bar. The
+/// knob is the accent too; it grows a halo while the pointer is over the slider and swells while
 /// dragged.
 ///
 /// # Arguments
@@ -605,18 +636,25 @@ struct SeekLook {
 ///
 /// # Returns
 /// The slider element.
-fn seek_slider(
+fn knob_slider(
     state: &Entity<SliderState>,
-    look: SeekLook,
+    look: KnobLook,
     colors: Palette,
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
     let policy = cx.theme().motion_tokens().spring_control;
     let hovered = f32::from(look.hovered || look.dragging);
-    let halo = spring("seek-knob-halo", hovered, policy, window, cx).clamp(0.0, 1.0);
+    let halo = spring(
+        format!("{}-knob-halo", look.name),
+        hovered,
+        policy,
+        window,
+        cx,
+    )
+    .clamp(0.0, 1.0);
     let swell = spring(
-        "seek-knob-swell",
+        format!("{}-knob-swell", look.name),
         f32::from(look.dragging),
         policy,
         window,
@@ -643,7 +681,7 @@ fn seek_slider(
         .disabled(!look.enabled)
         .absolute()
         .left(px(center - frame * 0.5))
-        .top(px(snap((SEEK_TRACK_HEIGHT - frame) * 0.5)))
+        .top(px(snap((TRACK_HEIGHT - frame) * 0.5)))
         .size(px(frame))
         .cursor_pointer()
         .child(disc(knob + KNOB_HALO * 2.0 * halo).bg(colors.accent.opacity(0.3 * halo)))
@@ -676,7 +714,7 @@ fn seek_slider(
         );
     BaseSlider::new(state)
         .disabled(!look.enabled)
-        .accessibility_label("Playback position")
+        .accessibility_label(look.label)
         .flex()
         .flex_1()
         .items_center()
@@ -693,7 +731,7 @@ fn seek_slider(
                     SliderIndicator::new(state)
                         .relative()
                         .w_full()
-                        .h(px(SEEK_TRACK_HEIGHT))
+                        .h(px(TRACK_HEIGHT))
                         .rounded_full()
                         .bg(colors.surface)
                         .child(filled)
@@ -703,7 +741,7 @@ fn seek_slider(
         .into_any_element()
 }
 
-/// The dimmer shade of the accent that the seek bar's gradient starts from.
+/// The dimmer shade of the accent that the sliders' gradient starts from.
 ///
 /// Mixing toward the groove, rather than darkening, keeps the accent's own hue: a pale accent
 /// darkened in HSL turns more saturated and drifts toward red.
@@ -798,9 +836,11 @@ fn seek_row(
         .flex()
         .items_center()
         .child(measure(&app.ui.seek_bounds))
-        .child(seek_slider(
+        .child(knob_slider(
             &state,
-            SeekLook {
+            KnobLook {
+                name: "seek",
+                label: "Playback position",
                 fraction,
                 width: f32::from(app.ui.seek_bounds.get().size.width),
                 enabled: can_seek,
