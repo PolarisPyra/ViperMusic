@@ -12,12 +12,15 @@ use crate::{
     },
 };
 use gpui::{
-    div, img, prelude::*, px, relative, AnyElement, ClickEvent, Context, FontWeight, Window,
+    div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, AnyElement, ClickEvent,
+    Context, Entity, FontWeight, Window,
 };
+use gpui_base::{motion::spring, Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::{
     button::{Button, ButtonRounded, ButtonVariants},
     slider::Slider,
-    Disableable,
+    slider::SliderState,
+    ActiveTheme, Disableable,
 };
 use std::time::{Duration, Instant};
 
@@ -31,6 +34,16 @@ const TRACK_ART_SIZE: f32 = 68.0;
 const TIME_LABEL_WIDTH: f32 = 38.0;
 /// Shortest wait between repaints while playing, about 60 fps.
 const MIN_PLAYING_REPAINT: Duration = Duration::from_millis(16);
+/// Height of the seek bar's groove, in logical pixels.
+const SEEK_TRACK_HEIGHT: f32 = 4.0;
+/// Diameter of the resting seek knob.
+const KNOB_SIZE: f32 = 12.0;
+/// How much the knob grows when hovered, and again when dragged.
+const KNOB_GROWTH: f32 = 2.0;
+/// Width of the halo around a hovered knob.
+const KNOB_HALO: f32 = 4.0;
+/// Diameter of the dot in the middle of the knob.
+const KNOB_DOT: f32 = 4.0;
 /// Finest position the seek bar can be dragged to, as a fraction of the track.
 const SEEK_STEP: f32 = 0.0001;
 /// Steps the seek knob is redrawn in, per physical pixel.
@@ -557,6 +570,121 @@ fn volume_control(
         .into_any_element()
 }
 
+/// What the seek bar shows for one frame.
+struct SeekLook {
+    /// Position of the knob as a fraction of the track.
+    fraction: f32,
+    /// Width of the bar at the last frame, in logical pixels.
+    width: f32,
+    /// Whether a track that can be sought is loaded.
+    enabled: bool,
+    /// Whether the pointer is over the bar.
+    hovered: bool,
+    /// Whether the knob is being dragged.
+    dragging: bool,
+}
+
+/// The seek bar, built from the component library's slider parts with a knob of its own.
+///
+/// The knob is a solid accent disc with a dot in the middle, set on whole device pixels so it
+/// stays sharp. It grows a halo while the pointer is over the bar and swells while dragged.
+///
+/// # Arguments
+/// * `state` - The slider's state.
+/// * `look` - Position and pointer state for this frame.
+/// * `colors` - Theme palette.
+/// * `window` - Window being drawn.
+/// * `cx` - Application entity context.
+///
+/// # Returns
+/// The slider element.
+fn seek_slider(
+    state: &Entity<SliderState>,
+    look: SeekLook,
+    colors: Palette,
+    window: &mut Window,
+    cx: &mut Context<ViperApp>,
+) -> AnyElement {
+    let policy = cx.theme().motion_tokens().spring_control;
+    let hovered = f32::from(look.hovered || look.dragging);
+    let halo = spring("seek-knob-halo", hovered, policy, window, cx);
+    let swell = spring(
+        "seek-knob-swell",
+        f32::from(look.dragging),
+        policy,
+        window,
+        cx,
+    );
+    let scale = window.scale_factor();
+    // Whole device pixels keep the knob's edges sharp.
+    let snap = |length: f32| (length * scale).round() / scale;
+    let center = snap(look.fraction * look.width);
+    let knob = KNOB_SIZE + KNOB_GROWTH * (halo + swell);
+    let ring = KNOB_HALO * halo;
+    let outer = knob + ring * 2.0;
+    let thumb = SliderThumb::new(state)
+        .disabled(!look.enabled)
+        .absolute()
+        .left(px(snap(center - outer * 0.5)))
+        .top(px(snap((SEEK_TRACK_HEIGHT - outer) * 0.5)))
+        .size(px(outer))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(colors.accent.opacity(0.25 * halo))
+        .cursor_pointer()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(knob))
+                .rounded_full()
+                .bg(colors.accent)
+                .child(div().size(px(KNOB_DOT)).rounded_full().bg(colors.on_accent)),
+        );
+    let filled = div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .h_full()
+        .w(px(center))
+        .rounded_full()
+        .bg(linear_gradient(
+            90.0,
+            linear_color_stop(colors.accent.opacity(0.45), 0.0),
+            linear_color_stop(colors.accent, 1.0),
+        ));
+    BaseSlider::new(state)
+        .disabled(!look.enabled)
+        .accessibility_label("Playback position")
+        .flex()
+        .flex_1()
+        .items_center()
+        .w_full()
+        .when(look.enabled, |slider| slider.cursor_pointer())
+        .child(
+            SliderTrack::new(state)
+                .disabled(!look.enabled)
+                .flex()
+                .items_center()
+                .h(sz(20.0))
+                .w_full()
+                .child(
+                    SliderIndicator::new(state)
+                        .relative()
+                        .w_full()
+                        .h(px(SEEK_TRACK_HEIGHT))
+                        .rounded_full()
+                        .bg(colors.surface)
+                        .child(filled)
+                        .when(look.enabled, |track| track.child(thumb)),
+                ),
+        )
+        .into_any_element()
+}
+
 /// The seek bar with the elapsed time and the track length on either side.
 fn seek_row(
     app: &mut ViperApp,
@@ -644,11 +772,19 @@ fn seek_row(
         .flex()
         .items_center()
         .child(measure(&app.ui.seek_bounds))
-        .child(
-            Slider::new(&state)
-                .disabled(!can_seek)
-                .accessibility_label("Playback position"),
-        )
+        .child(seek_slider(
+            &state,
+            SeekLook {
+                fraction,
+                width: f32::from(app.ui.seek_bounds.get().size.width),
+                enabled: can_seek,
+                hovered: hover.is_some(),
+                dragging: app.ui.seek_preview.is_some(),
+            },
+            colors,
+            window,
+            cx,
+        ))
         .children(hover.map(|at| {
             div()
                 .absolute()

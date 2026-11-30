@@ -7883,6 +7883,7 @@ dependencies = [
  "dotenvy",
  "flacenc",
  "futures-lite",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui-pre",
