@@ -45,7 +45,7 @@ const KNOB_SIZE: f32 = 16.0;
 const KNOB_GROWTH: f32 = 2.0;
 /// Width of the halo around a hovered knob.
 const KNOB_HALO: f32 = 4.0;
-/// Width of the accent ring around the middle of the knob, which shows the panel color.
+/// Width of the accent ring around the muted middle of the knob.
 const KNOB_RING: f32 = 4.0;
 /// How much accent the sliders' gradient starts with, the rest being the groove behind it.
 const GRADIENT_START: f32 = 0.85;
@@ -702,7 +702,7 @@ fn knob_slider(
                     div()
                         .size(px(knob - KNOB_RING * 2.0))
                         .rounded_full()
-                        .bg(colors.panel),
+                        .bg(colors.muted),
                 ),
         );
     // The gradient spans the whole bar; the elapsed part shows as much of it as has played.
