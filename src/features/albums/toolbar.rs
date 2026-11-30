@@ -2,13 +2,17 @@ use crate::{
     app::ViperApp,
     platform::persistence::settings::{AlbumLayout, AlbumSort},
     shared::ui::{
-        controls::{describe_button, menu_item, search_field, sz, tooltip},
+        controls::{menu_item, search_field, sz},
         icons::{inherited_icon, IconName},
         theme::{self, Palette},
     },
 };
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, Stateful, Window};
-use gpui_component::{button::Button, menu::DropdownMenu};
+use gpui::{div, prelude::*, px, AnyElement, Context, Window};
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    menu::DropdownMenu,
+    Selectable,
+};
 
 /// Width of the sort menu and the button that opens it, matching the search field's height.
 const SORT_WIDTH: f32 = 176.0;
@@ -129,25 +133,12 @@ fn view_button(
     name: IconName,
     label: &'static str,
     selected: bool,
-    colors: Palette,
-) -> Stateful<Div> {
-    describe_button(div().id(id), label)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .w(sz(34.0))
-        .h(sz(32.0))
-        .rounded(sz(6.0))
-        .cursor_pointer()
-        .tooltip(tooltip(label))
-        .when(selected, |button| {
-            button.bg(colors.selected).text_color(colors.text)
-        })
-        .when(!selected, |button| {
-            button
-                .text_color(colors.muted)
-                .hover(|style| style.bg(colors.hover).text_color(colors.text))
-        })
-        .child(inherited_icon(name, 18.0))
+    _colors: Palette,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .icon(inherited_icon(name, 18.0))
+        .selected(selected)
+        .accessibility_label(label)
+        .tooltip(label)
 }

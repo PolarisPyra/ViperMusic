@@ -89,14 +89,10 @@ pub(crate) struct WorkbenchUi {
     pub(crate) seek_clock: crate::workbench::shell::player_bar::SeekClock,
     /// Where the seek bar was last drawn, to turn clicks into positions.
     pub(crate) seek_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Where the volume slider was last drawn.
-    pub(crate) volume_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Set while the volume slider is dragged, so the volume is saved once it is let go.
-    pub(crate) volume_dragging: bool,
-    /// Where the interface scale slider in Preferences was last drawn.
-    pub(crate) zoom_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Set while the interface scale slider is dragged, so the scale is saved once it is let go.
-    pub(crate) zoom_dragging: bool,
+    /// The volume slider in the player bar.
+    pub(crate) volume_slider: Option<crate::shared::ui::slider::BoundSlider>,
+    /// The interface scale slider in Preferences.
+    pub(crate) zoom_slider: Option<crate::shared::ui::slider::BoundSlider>,
     /// Table and divider being dragged, so the column widths are saved once it is let go.
     pub(crate) column_drag: Option<(&'static str, usize)>,
     /// Queue position a dragged song would be dropped at.

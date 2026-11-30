@@ -44,6 +44,7 @@ gpui_kit_assets::icon_assets!(
         SkipBack,
         SkipForward,
         Star,
+        StarFill,
         TriangleAlert,
         Volume1,
         Volume2,

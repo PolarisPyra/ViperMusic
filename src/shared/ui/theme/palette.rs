@@ -214,5 +214,34 @@ pub(crate) fn apply(cx: &mut App, theme: ThemeId) {
         colors.overlay = palette.backdrop;
         colors.window_border = palette.border;
         colors.progress_bar = palette.accent;
+        // Buttons and tabs read their own colors rather than the general ones above.
+        colors.button = palette.surface;
+        colors.button_hover = palette.hover;
+        colors.button_active = palette.selected;
+        colors.button_foreground = palette.text;
+        colors.button_primary = palette.accent;
+        colors.button_primary_hover = palette.accent.opacity(0.9);
+        colors.button_primary_active = palette.accent.opacity(0.8);
+        colors.button_primary_foreground = palette.on_accent;
+        colors.button_secondary = palette.surface;
+        colors.button_secondary_hover = palette.hover;
+        colors.button_secondary_active = palette.selected;
+        colors.button_secondary_foreground = palette.text;
+        colors.button_danger = palette.danger;
+        colors.button_danger_hover = palette.danger.opacity(0.9);
+        colors.button_danger_active = palette.danger.opacity(0.8);
+        colors.button_danger_foreground = palette.on_accent;
+        colors.danger_hover = palette.danger.opacity(0.9);
+        colors.danger_active = palette.danger.opacity(0.8);
+        colors.danger_foreground = palette.on_accent;
+        colors.warning_hover = palette.warning.opacity(0.9);
+        colors.warning_active = palette.warning.opacity(0.8);
+        colors.warning_foreground = palette.on_accent;
+        colors.tab_bar = palette.panel;
+        colors.tab_bar_segmented = palette.surface;
+        colors.tab = gpui::transparent_black();
+        colors.tab_foreground = palette.muted;
+        colors.tab_active = palette.selected;
+        colors.tab_active_foreground = palette.text;
     });
 }

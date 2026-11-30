@@ -2,14 +2,18 @@ use super::{Lyrics, LyricsResult};
 use crate::{
     app::ViperApp,
     shared::ui::{
-        controls::{describe_button, label, listen, sz, tooltip, unzoomed, DragPreview},
+        controls::{label, listen, sz, tooltip, unzoomed, DragPreview},
         icons::{inherited_icon, IconName},
         theme::{self, Palette},
     },
     workbench::WorkbenchUi,
 };
 use gpui::{div, prelude::*, px, AnyElement, Context, CursorStyle, DragMoveEvent, FontWeight};
-use gpui_component::scroll::ScrollableElement;
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    scroll::ScrollableElement,
+    Sizable,
+};
 
 const MIN_LYRICS_HEIGHT: f32 = 96.0;
 const DEFAULT_LYRICS_HEIGHT: f32 = 220.0;
@@ -39,7 +43,7 @@ pub(crate) fn render(
         app.ui.lyrics_resizing = false;
     }
     let open = app.settings.lyrics_panel_open;
-    let toggle = toggle(open, colors, cx);
+    let toggle = toggle(open, cx);
     let panel = div().flex().flex_col().flex_none().child(toggle);
     if !open {
         return panel.into_any_element();
@@ -112,34 +116,24 @@ pub(crate) fn render(
 }
 
 /// The "View Lyrics" row that opens and closes the panel.
-fn toggle(open: bool, colors: Palette, cx: &mut Context<ViperApp>) -> AnyElement {
+fn toggle(open: bool, cx: &mut Context<ViperApp>) -> AnyElement {
     let toggle = cx.listener(|app, _, _, cx| {
         app.settings.lyrics_panel_open = !app.settings.lyrics_panel_open;
         app.save_settings();
         cx.notify();
     });
-    describe_button(div().id("lyrics-toggle"), "View Lyrics")
+    div()
         .flex()
         .flex_none()
         .items_center()
         .justify_end()
-        .gap(sz(4.0))
         .h(sz(TOGGLE_ROW_HEIGHT))
-        .cursor_pointer()
-        .group("lyrics-toggle")
-        .tooltip(tooltip("View Lyrics"))
-        .child(label("View Lyrics", 11.0, colors.muted))
         .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(sz(30.0))
-                .rounded(sz(7.0))
-                .text_color(colors.muted)
-                .group_hover("lyrics-toggle", |style| {
-                    style.bg(colors.hover).text_color(colors.text)
-                })
+            Button::new("lyrics-toggle")
+                .ghost()
+                .small()
+                .label("View Lyrics")
+                .tooltip("View Lyrics")
                 .child(inherited_icon(
                     if open {
                         IconName::ChevronDown
@@ -147,9 +141,9 @@ fn toggle(open: bool, colors: Palette, cx: &mut Context<ViperApp>) -> AnyElement
                         IconName::ChevronUp
                     },
                     20.0,
-                )),
+                ))
+                .on_click(toggle),
         )
-        .on_click(toggle)
         .into_any_element()
 }
 

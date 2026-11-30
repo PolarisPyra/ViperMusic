@@ -2,8 +2,8 @@ use crate::{
     app::ViperApp,
     features::{library::Album, lyrics, track_menu},
     shared::ui::{
-        controls::{describe_button, label, listen, sz, tooltip, unzoomed, DragPreview},
-        icons::{icon, inherited_icon, IconName},
+        controls::{label, listen, sz, unzoomed, DragPreview},
+        icons::{icon, IconName},
         theme::{self, Palette},
     },
 };
@@ -11,7 +11,12 @@ use gpui::{
     div, img, prelude::*, px, uniform_list, AnyElement, App, Context, CursorStyle, DragMoveEvent,
     FontWeight, MouseButton, MouseDownEvent, ScrollStrategy, Window,
 };
-use gpui_component::{menu::ContextMenuExt, scroll::ScrollableElement};
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    menu::ContextMenuExt,
+    rating::Rating,
+    scroll::ScrollableElement,
+};
 use std::ops::Range;
 
 const MIN_PANEL_WIDTH: f32 = 300.0;
@@ -272,74 +277,42 @@ fn preferences(
         .copied()
         .unwrap_or_default();
     let favorite = app.settings.favorite_albums.contains(&key);
-    let stars = (1..=5)
-        .map(|value| {
-            let description = if value == rating {
-                "Clear rating".to_owned()
-            } else {
-                format!("Rate {value} out of 5")
-            };
-            let key = key.clone();
-            describe_button(
-                div().id(("album-rating", usize::from(value))),
-                description.clone(),
-            )
-            .flex()
-            .items_center()
-            .justify_center()
-            .w(sz(22.0))
-            .h(sz(24.0))
-            .cursor_pointer()
-            .tooltip(tooltip(description))
-            .child(icon(
-                IconName::Star,
-                18.0,
-                if value <= rating {
-                    colors.warning
-                } else {
-                    colors.subtle
-                },
-            ))
-            .on_click(cx.listener(move |app, _, _, cx| {
-                if value == rating {
-                    app.settings.album_ratings.remove(&key);
-                } else {
-                    app.settings.album_ratings.insert(key.clone(), value);
+    let stars = {
+        let key = key.clone();
+        Rating::new("album-rating")
+            .value(usize::from(rating))
+            .color(colors.warning)
+            .on_click(listen(cx, move |app, value: &usize, _, _| {
+                match u8::try_from(*value) {
+                    Ok(value) if value > 0 => {
+                        app.settings.album_ratings.insert(key.clone(), value);
+                    }
+                    _ => {
+                        app.settings.album_ratings.remove(&key);
+                    }
                 }
                 album_state_changed(app, &key);
-                cx.notify();
             }))
-        })
-        .collect::<Vec<_>>();
+    };
     let description = if favorite {
         "Remove from favorites"
     } else {
         "Add to favorites"
     };
-    let heart = describe_button(div().id("album-favorite"), description)
-        .flex()
-        .items_center()
-        .justify_center()
+    let heart = Button::new("album-favorite")
+        .ghost()
         .ml(sz(6.0))
-        .w(sz(30.0))
-        .h(sz(24.0))
-        .rounded(sz(7.0))
-        .cursor_pointer()
-        .tooltip(tooltip(description))
-        .text_color(if favorite {
-            colors.danger
-        } else {
-            colors.muted
-        })
-        .hover(|style| {
-            let style = style.bg(colors.hover);
+        .icon(icon(
+            IconName::Heart,
+            20.0,
             if favorite {
-                style
+                colors.danger
             } else {
-                style.text_color(colors.text)
-            }
-        })
-        .child(inherited_icon(IconName::Heart, 20.0))
+                colors.muted
+            },
+        ))
+        .accessibility_label(description)
+        .tooltip(description)
         .on_click(cx.listener(move |app, _, _, cx| {
             if favorite {
                 app.settings.favorite_albums.remove(&key);
@@ -354,7 +327,7 @@ fn preferences(
         .items_center()
         .h(sz(24.0))
         .gap(px(1.0))
-        .children(stars)
+        .child(stars)
         .child(heart)
         .into_any_element()
 }

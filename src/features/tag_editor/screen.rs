@@ -173,9 +173,7 @@ fn lookup(
             }
         }),
     )
-    .tooltip(tooltip(
-        "Search MusicBrainz for releases with this album title and artist",
-    ));
+    .tooltip("Search MusicBrainz for releases with this album title and artist");
     let releases = (!editor.releases.is_empty()).then(|| {
         let selected = editor
             .chosen

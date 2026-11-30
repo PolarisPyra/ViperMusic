@@ -12,11 +12,11 @@ use crate::{
         logo::LogoColorway,
         ui::{
             controls::{
-                action_button, backdrop, click, close_button, horizontal_fraction, icon_button,
-                label, listen, measure, modal_frame, sz, text_field, tooltip, unzoomed,
-                DragPreview,
+                action_button, backdrop, click, close_button, icon_button, label, listen,
+                modal_frame, sz, text_field, tooltip, unzoomed,
             },
             icons::{icon, IconName},
+            slider::{bound_slider, SliderSpec},
             text_input::FieldOptions,
             theme::{self, Palette, ThemeId},
         },
@@ -24,10 +24,17 @@ use crate::{
     workbench::Page,
 };
 use gpui::{
-    div, img, prelude::*, px, relative, AnyElement, App, ClickEvent, ClipboardItem, Context, Div,
-    DragMoveEvent, FontWeight, MouseButton, Role, SharedString, Window,
+    div, img, prelude::*, px, AnyElement, ClipboardItem, Context, Div, FontWeight, MouseButton,
+    Role, Window,
 };
-use gpui_component::{checkbox::Checkbox, input::Input, Disableable};
+use gpui_component::{
+    checkbox::Checkbox,
+    input::Input,
+    radio::Radio,
+    slider::Slider,
+    tab::{Tab, TabBar},
+    Disableable,
+};
 
 /// Prefix of the keys of the dialog's text fields.
 const FIELD_PREFIX: &str = "preferences-";
@@ -37,9 +44,6 @@ const MARGIN: f32 = 24.0;
 const MIN_ZOOM: f32 = 0.75;
 const MAX_ZOOM: f32 = 2.0;
 const ZOOM_STEP: f32 = 0.05;
-
-/// Marker dragged by the interface scale slider's knob.
-struct ZoomDrag;
 
 /// Draw the Preferences dialog while it is open.
 ///
@@ -55,10 +59,6 @@ pub(crate) fn render(
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> Option<AnyElement> {
-    if app.ui.zoom_dragging && !cx.has_active_drag() {
-        app.ui.zoom_dragging = false;
-        app.save_settings();
-    }
     if !app.workbench.show_preferences {
         return None;
     }
@@ -75,7 +75,7 @@ pub(crate) fn render(
         Category::Audio => audio(app, colors, cx),
         Category::Connections => connections(app, colors, window, cx),
         Category::Theme => theme_page(app, colors, cx),
-        Category::View => view(app, colors, cx),
+        Category::View => view(app, colors, window, cx),
         Category::Services => services(app, colors, window, cx),
         Category::About => about(app, colors, cx),
     };
@@ -136,37 +136,17 @@ fn close(app: &mut ViperApp) {
     app.inputs.remove_prefixed(FIELD_PREFIX);
 }
 
-fn category_tabs(selected: Category, colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
-    div()
-        .id("preferences-category-tabs")
-        .flex()
-        .gap(sz(6.0))
-        .overflow_x_scroll()
-        .children(Category::ALL.map(|category| {
-            let is_selected = selected == category;
-            div()
-                .id(SharedString::from(category.label()))
-                .role(Role::Tab)
-                .aria_label(category.label())
-                .flex_none()
-                .px(sz(11.0))
-                .py(sz(7.0))
-                .rounded(sz(6.0))
-                .cursor_pointer()
-                .text_size(sz(12.0))
-                .text_color(if is_selected {
-                    colors.text
-                } else {
-                    colors.muted
-                })
-                .when(is_selected, |tab| tab.bg(colors.selected))
-                .when(!is_selected, |tab| {
-                    tab.hover(|style| style.bg(colors.surface))
-                })
-                .child(category.label())
-                .on_click(click(cx, move |app, _, _| {
-                    app.preferences.category = Some(category);
-                }))
+fn category_tabs(selected: Category, _colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
+    let selected_index = Category::ALL
+        .iter()
+        .position(|category| *category == selected)
+        .unwrap_or_default();
+    TabBar::new("preferences-category-tabs")
+        .pill()
+        .selected_index(selected_index)
+        .children(Category::ALL.map(|category| Tab::new().label(category.label())))
+        .on_click(listen(cx, |app, index: &usize, _, _| {
+            app.preferences.category = Category::ALL.get(*index).copied();
         }))
         .into_any_element()
 }
@@ -248,14 +228,13 @@ fn general(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElemen
             ("startup", index),
             name,
             app.settings.startup_view == view,
-            "Current startup page",
-            colors,
-            click(cx, move |app, _, _| {
+            cx,
+            move |app| {
                 if app.settings.startup_view != view {
                     app.settings.startup_view = view;
                     app.save_settings();
                 }
-            }),
+            },
         )
     });
     page()
@@ -303,14 +282,13 @@ fn theme_page(app: &mut ViperApp, colors: Palette, cx: &Context<ViperApp>) -> An
             ("theme", index),
             theme.label(),
             app.settings.theme == theme,
-            "Current theme",
-            colors,
-            click(cx, move |app, _, _| {
+            cx,
+            move |app| {
                 if app.settings.theme != theme {
                     app.settings.theme = theme;
                     app.save_settings();
                 }
-            }),
+            },
         )
     });
     let themes = themes.collect::<Vec<_>>();
@@ -395,52 +373,18 @@ fn audio(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElement 
         .into_any_element()
 }
 
-/// A row choosing one of several options, with a radio mark and a status while chosen.
+/// A radio button choosing one of several options.
 fn choice_row(
     id: impl Into<gpui::ElementId>,
     text: &'static str,
     selected: bool,
-    status: &'static str,
-    colors: Palette,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .role(Role::RadioButton)
-        .aria_label(text)
-        .flex()
-        .items_center()
-        .gap(sz(10.0))
-        .h(sz(44.0))
-        .px(sz(10.0))
-        .rounded(sz(7.0))
-        .border_1()
-        .border_color(colors.border)
-        .cursor_pointer()
-        .bg(if selected {
-            colors.selected
-        } else {
-            colors.surface
-        })
-        .hover(|style| style.bg(colors.hover))
-        .child(icon(
-            if selected {
-                IconName::CircleDot
-            } else {
-                IconName::Circle
-            },
-            16.0,
-            if selected {
-                colors.accent
-            } else {
-                colors.subtle
-            },
-        ))
-        .child(label(text, 13.0, colors.text).flex_1().min_w_0().truncate())
-        .when(selected, |row| {
-            row.child(label(status, 11.0, colors.muted).flex_none())
-        })
-        .on_click(on_click)
+    cx: &Context<ViperApp>,
+    choose: impl Fn(&mut ViperApp) + 'static,
+) -> Radio {
+    Radio::new(id)
+        .label(text)
+        .checked(selected)
+        .on_click(listen(cx, move |app, _: &bool, _, _| choose(app)))
 }
 
 /// A checkbox that edits one setting and saves the settings.
@@ -462,7 +406,13 @@ fn checkbox(
         }))
 }
 
-fn view(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
+fn view(
+    app: &mut ViperApp,
+    colors: Palette,
+    window: &mut Window,
+    cx: &mut Context<ViperApp>,
+) -> AnyElement {
+    let zoom_slider = zoom_slider(app, colors, window, cx);
     let settings = &app.settings;
     let pages = Page::ALL.into_iter().enumerate().map(|(index, page)| {
         let shown = !settings.hidden_pages.contains(&page);
@@ -508,7 +458,7 @@ fn view(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
             colors,
         ))
         .child(section_title("Interface scale", colors).mt(sz(20.0)))
-        .child(zoom_slider(app, colors, cx))
+        .child(zoom_slider)
         .child(hint(
             "You can also press Ctrl + and Ctrl − to zoom, and Ctrl 0 to reset.",
             colors,
@@ -527,68 +477,42 @@ fn view(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
 }
 
 /// The interface scale slider, from 75% to 200%.
-fn zoom_slider(app: &ViperApp, colors: Palette, cx: &Context<ViperApp>) -> AnyElement {
+fn zoom_slider(
+    app: &mut ViperApp,
+    colors: Palette,
+    window: &mut Window,
+    cx: &mut Context<ViperApp>,
+) -> AnyElement {
     let zoom = app.settings.ui_zoom;
-    let fraction = ((zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)).clamp(0.0, 1.0);
-    let bounds = std::rc::Rc::clone(&app.ui.zoom_bounds);
-    let slider = div()
-        .id("interface-scale")
-        .role(Role::Slider)
-        .aria_label("Interface scale")
-        .relative()
-        .flex()
-        .items_center()
-        .w(sz(240.0))
-        .h(sz(24.0))
-        .cursor_pointer()
-        .child(measure(&app.ui.zoom_bounds))
-        .child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(4.0))
-                .rounded(px(2.0))
-                .bg(colors.surface)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(fraction))
-                        .rounded(px(2.0))
-                        .bg(colors.accent),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(-5.0))
-                        .left(relative(fraction))
-                        .ml(px(-7.0))
-                        .size(px(14.0))
-                        .rounded_full()
-                        .bg(colors.text),
-                ),
-        )
-        .on_click(listen(cx, move |app, event: &ClickEvent, _, _| {
-            set_zoom(app, horizontal_fraction(bounds.get(), event.position()));
-            app.save_settings();
-        }))
-        .on_drag(ZoomDrag, |_, _, _, cx| cx.new(|_| DragPreview(None)))
-        .on_drag_move(listen(cx, |app, event: &DragMoveEvent<ZoomDrag>, _, _| {
-            set_zoom(app, horizontal_fraction(event.bounds, event.event.position));
-            app.ui.zoom_dragging = true;
-        }));
+    let state = bound_slider(
+        &mut app.ui.zoom_slider,
+        SliderSpec {
+            min: MIN_ZOOM,
+            max: MAX_ZOOM,
+            step: ZOOM_STEP,
+            on_change: |app, zoom, released| {
+                app.settings.ui_zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+                if released {
+                    app.save_settings();
+                }
+            },
+        },
+        zoom,
+        window,
+        cx,
+    );
     div()
         .flex()
         .items_center()
         .gap(sz(12.0))
         .mb(sz(4.0))
-        .child(slider)
+        .child(
+            div()
+                .w(sz(240.0))
+                .child(Slider::new(&state).accessibility_label("Interface scale")),
+        )
         .child(label(format!("{:.0}%", zoom * 100.0), 13.0, colors.text))
         .into_any_element()
-}
-
-fn set_zoom(app: &mut ViperApp, fraction: f32) {
-    let zoom = MIN_ZOOM + fraction * (MAX_ZOOM - MIN_ZOOM);
-    app.settings.ui_zoom = ((zoom / ZOOM_STEP).round() * ZOOM_STEP).clamp(MIN_ZOOM, MAX_ZOOM);
 }
 
 /// A text field editing one of the dialog's drafts.
@@ -794,14 +718,13 @@ fn services(
             ("presence-status", index),
             text,
             options.status == status,
-            "Shown on your profile",
-            colors,
-            click(cx, move |app, _, _| {
+            cx,
+            move |app| {
                 if app.settings.discord_presence.status != status {
                     app.settings.discord_presence.status = status;
                     app.save_settings();
                 }
-            }),
+            },
         );
         div()
             .when(!presence_enabled, |row| row.opacity(0.5).occlude())

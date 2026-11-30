@@ -1,14 +1,16 @@
 use crate::{
     app::ViperApp,
     shared::ui::{
-        controls::{
-            action_button, close_button, describe_button, label, listen, sz, tooltip, DragPreview,
-        },
+        controls::{action_button, close_button, label, listen, sz, DragPreview},
         icons::{icon, IconName},
         theme::{self, Palette},
     },
 };
 use gpui::{div, prelude::*, px, AnyElement, Context, DragMoveEvent, FontWeight, SharedString};
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    Sizable,
+};
 
 pub(in crate::workbench) const PANEL_WIDTH: f32 = 340.0;
 
@@ -84,7 +86,7 @@ pub(in crate::workbench) fn render(
                         cx.notify();
                     }),
                 )
-                .tooltip(tooltip("Remove every queued song")),
+                .tooltip("Remove every queued song"),
             )
         })
         .child(close_button(
@@ -258,21 +260,17 @@ fn queue_row(
                 }),
         )
         .child(
-            describe_button(
-                div().id(("remove-queued", index)),
-                format!("Remove queued song {}", index + 1),
-            )
-            .flex_none()
-            .p(sz(2.0))
-            .rounded(sz(4.0))
-            .cursor_pointer()
-            .hover(|style| style.bg(colors.hover))
-            .tooltip(tooltip("Remove from queue"))
-            .on_click(cx.listener(move |app, _, _, cx| {
-                app.playback().remove_queued(index);
-                cx.notify();
-            }))
-            .child(icon(IconName::X, 16.0, colors.muted)),
+            Button::new(("remove-queued", index))
+                .ghost()
+                .xsmall()
+                .flex_none()
+                .icon(icon(IconName::X, 16.0, colors.muted))
+                .accessibility_label(format!("Remove queued song {}", index + 1))
+                .tooltip("Remove from queue")
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.playback().remove_queued(index);
+                    cx.notify();
+                })),
         )
         .children(drop.map(drop_line))
         .into_any_element()

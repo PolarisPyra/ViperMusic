@@ -9,13 +9,19 @@ use crate::{
             describe_button, horizontal_fraction, listen, measure, sz, tooltip, unzoomed,
             DragPreview,
         },
-        icons::{icon, inherited_icon, IconName},
+        icons::{icon, IconName},
+        slider::{bound_slider, SliderSpec},
         theme::{self, Palette},
     },
 };
 use gpui::{
     div, img, prelude::*, px, relative, AnyElement, ClickEvent, Context, Div, DragMoveEvent,
-    FontWeight, Role, Stateful, Window,
+    FontWeight, Role, Window,
+};
+use gpui_component::{
+    button::{Button, ButtonRounded, ButtonVariants},
+    slider::Slider,
+    Disableable,
 };
 use std::time::{Duration, Instant};
 
@@ -75,8 +81,6 @@ impl SeekClock {
 
 /// Marks a drag of the seek bar's knob.
 struct SeekDrag;
-/// Marks a drag of the volume slider.
-struct VolumeDrag;
 
 /// What the transport needs to know about playback for one frame.
 struct Transport {
@@ -269,7 +273,13 @@ pub(in crate::workbench) fn render(
         let right = volume_left - 10.0;
         row = row.children(audio_chip(track, left, right, row_width, colors));
     }
-    row = row.child(volume_control(app, volume_left, volume_width, colors, cx));
+    row = row.child(volume_control(
+        app,
+        (volume_left, volume_width),
+        colors,
+        window,
+        cx,
+    ));
     let has_tracks = !app.library.model.tracks.is_empty();
     row = row.child(
         place(
@@ -337,9 +347,6 @@ fn finish_drags(app: &mut ViperApp, cx: &Context<ViperApp>) {
     if let Some((track, fraction)) = app.ui.seek_preview.take() {
         seek_to(app, track, fraction);
     }
-    if std::mem::take(&mut app.ui.volume_dragging) {
-        app.save_settings();
-    }
 }
 
 /// Seek `track` to `fraction` of its length, unless another track has started since the drag began.
@@ -357,14 +364,8 @@ fn seek_to(app: &mut ViperApp, track: usize, fraction: f32) {
     playback.seek(&app.library.model.tracks, duration.mul_f32(fraction));
 }
 
-/// Set the volume from a position along the slider.
-fn set_volume(app: &mut ViperApp, fraction: f32) {
-    app.settings.volume = (fraction * 100.0).round() as u8;
-    app.playback().set_volume(app.settings.volume);
-}
-
 /// Position `element` of `size` so it is centered at `x` across the row.
-fn place(element: Stateful<Div>, x: f32, size: (f32, f32)) -> Stateful<Div> {
+fn place<E: Styled>(element: E, x: f32, size: (f32, f32)) -> E {
     element
         .absolute()
         .left(sz(x - size.0 * 0.5))
@@ -382,21 +383,17 @@ fn transport_button(
     active: bool,
     enabled: bool,
     colors: Palette,
-) -> Stateful<Div> {
-    let tint = if active { colors.accent } else { colors.muted };
-    let hovered = if active { colors.accent } else { colors.text };
-    describe_button(div().id(id), description)
-        .flex()
-        .items_center()
-        .justify_center()
-        .tooltip(tooltip(description))
-        .text_color(tint)
-        .when(enabled, |button| {
-            button
-                .cursor_pointer()
-                .hover(|style| style.text_color(hovered))
-        })
-        .child(inherited_icon(name, size))
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .icon(icon(
+            name,
+            size,
+            if active { colors.accent } else { colors.muted },
+        ))
+        .accessibility_label(description)
+        .tooltip(description)
+        .disabled(!enabled)
 }
 
 /// The round play and pause button in the middle of the bar.
@@ -405,7 +402,7 @@ fn play_button(
     center: f32,
     colors: Palette,
     cx: &mut Context<ViperApp>,
-) -> Stateful<Div> {
+) -> Button {
     let has_current = transport.current.is_some();
     let hover_text = if !has_current && !transport.play_enabled {
         "Select an album or turn on Shuffle to play"
@@ -417,45 +414,31 @@ fn play_button(
         "Play"
     };
     let description = if transport.playing { "Pause" } else { "Play" };
-    let button = describe_button(div().id("player-play-pause"), description)
-        .flex()
-        .items_center()
-        .justify_center()
-        .tooltip(tooltip(hover_text))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(sz(46.0))
-                .rounded_full()
-                .bg(if has_current {
-                    colors.accent
-                } else {
-                    colors.surface
-                })
-                .child(icon(
-                    if transport.playing {
-                        IconName::Pause
-                    } else {
-                        IconName::Play
-                    },
-                    24.0,
-                    if has_current {
-                        colors.on_accent
-                    } else {
-                        colors.muted
-                    },
-                )),
-        );
-    place(button, center, (50.0, 50.0)).when(transport.play_enabled, |button| {
-        button
-            .cursor_pointer()
-            .on_click(cx.listener(|app, _, _, cx| {
-                app.playback().play_pause(&app.library);
-                cx.notify();
-            }))
-    })
+    let button = Button::new("player-play-pause")
+        .when(has_current, |button| button.primary())
+        .when(!has_current, |button| button.secondary())
+        .rounded(ButtonRounded::Size(px(999.0)))
+        .icon(icon(
+            if transport.playing {
+                IconName::Pause
+            } else {
+                IconName::Play
+            },
+            24.0,
+            if has_current {
+                colors.on_accent
+            } else {
+                colors.muted
+            },
+        ))
+        .accessibility_label(description)
+        .tooltip(hover_text)
+        .disabled(!transport.play_enabled)
+        .on_click(cx.listener(|app, _, _, cx| {
+            app.playback().play_pause(&app.library);
+            cx.notify();
+        }));
+    place(button, center, (46.0, 46.0))
 }
 
 /// The current track's artwork, title and artist, which open its album when clicked.
@@ -528,10 +511,10 @@ fn track_info(
 
 /// The volume icon, slider and percentage, which save the volume once it is set.
 fn volume_control(
-    app: &ViperApp,
-    left: f32,
-    width: f32,
+    app: &mut ViperApp,
+    (left, width): (f32, f32),
     colors: Palette,
+    window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
     let volume = app.settings.volume;
@@ -540,48 +523,27 @@ fn volume_control(
         1..=35 => IconName::Volume1,
         36..=u8::MAX => IconName::Volume2,
     };
-    let fraction = f32::from(volume) / 100.0;
-    let bounds = std::rc::Rc::clone(&app.ui.volume_bounds);
-    let slider = div()
-        .id("player-volume-slider")
-        .role(Role::Slider)
-        .aria_label("Volume")
-        .relative()
-        .flex_1()
-        .h_full()
-        .flex()
-        .items_center()
-        .cursor_pointer()
-        .child(measure(&app.ui.volume_bounds))
-        .child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(3.0))
-                .rounded(px(2.0))
-                .bg(colors.surface)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(fraction))
-                        .rounded(px(2.0))
-                        .bg(colors.accent),
-                )
-                .child(knob(fraction, colors)),
-        )
-        .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
-            set_volume(app, horizontal_fraction(bounds.get(), event.position()));
-            app.save_settings();
-            cx.notify();
-        }))
-        .on_drag(VolumeDrag, |_, _, _, cx| cx.new(|_| DragPreview(None)))
-        .on_drag_move(listen(
-            cx,
-            |app, event: &DragMoveEvent<VolumeDrag>, _, _| {
-                set_volume(app, horizontal_fraction(event.bounds, event.event.position));
-                app.ui.volume_dragging = true;
+    let state = bound_slider(
+        &mut app.ui.volume_slider,
+        SliderSpec {
+            min: 0.0,
+            max: 100.0,
+            step: 1.0,
+            on_change: |app, volume, released| {
+                app.settings.volume = volume.round().clamp(0.0, 100.0) as u8;
+                app.playback().set_volume(app.settings.volume);
+                if released {
+                    app.save_settings();
+                }
             },
-        ));
+        },
+        f32::from(volume),
+        window,
+        cx,
+    );
+    let slider = div()
+        .flex_1()
+        .child(Slider::new(&state).accessibility_label("Volume"));
     div()
         .absolute()
         .left(sz(left))

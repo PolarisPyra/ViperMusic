@@ -5,10 +5,18 @@ use super::{
 };
 use crate::app::ViperApp;
 use gpui::{
-    canvas, div, prelude::*, rems, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId,
-    FontWeight, Hsla, Pixels, Point, Rems, Role, SharedString, Stateful, WeakEntity, Window,
+    canvas, div, prelude::*, rems, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Hsla,
+    Keystroke, Pixels, Point, Rems, Role, SharedString, Stateful, WeakEntity, Window,
 };
-use gpui_component::{input::Input, menu::PopupMenuItem, tooltip::Tooltip};
+use gpui_component::{
+    alert::{Alert, AlertVariant},
+    button::{Button, ButtonVariants},
+    input::Input,
+    kbd::Kbd,
+    menu::PopupMenuItem,
+    tooltip::Tooltip,
+    Disableable,
+};
 use std::{cell::Cell, rc::Rc};
 
 /// Key of the library search field, used to focus it from the keyboard.
@@ -135,13 +143,13 @@ pub(crate) fn describe_button(
     element.role(Role::Button).aria_label(label)
 }
 
-/// A compact button using the application's preference style.
+/// A compact outlined button for secondary actions.
 ///
 /// # Arguments
 /// * `id` - Element ID, unique among its siblings.
 /// * `text` - Text displayed inside the button.
 /// * `enabled` - Whether the button can be clicked.
-/// * `colors` - Active theme palette.
+/// * `_colors` - Active theme palette; the component library's theme supplies the colors.
 /// * `on_click` - Called when the button is clicked while enabled.
 ///
 /// # Returns
@@ -150,31 +158,14 @@ pub(crate) fn action_button(
     id: impl Into<ElementId>,
     text: &'static str,
     enabled: bool,
-    colors: Palette,
+    _colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let button = describe_button(div().id(id), text)
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(sz(36.0))
-        .px(sz(12.0))
-        .rounded(sz(7.0))
-        .border_1()
-        .border_color(colors.border)
-        .text_size(sz(12.0));
-    if enabled {
-        button
-            .bg(colors.surface)
-            .text_color(colors.text)
-            .cursor_pointer()
-            .hover(|style| style.bg(colors.hover))
-            .active(|style| style.bg(colors.selected))
-            .on_click(on_click)
-            .child(text)
-    } else {
-        button.bg(colors.panel).text_color(colors.muted).child(text)
-    }
+) -> Button {
+    Button::new(id)
+        .secondary()
+        .label(text)
+        .disabled(!enabled)
+        .on_click(on_click)
 }
 
 /// A page or dialog's main action, filled with the accent color.
@@ -183,7 +174,7 @@ pub(crate) fn action_button(
 /// * `id` - Element ID, unique among its siblings.
 /// * `text` - Text displayed inside the button.
 /// * `enabled` - Whether the button can be clicked.
-/// * `colors` - Active theme palette.
+/// * `_colors` - Active theme palette; the component library's theme supplies the colors.
 /// * `on_click` - Called when the button is clicked while enabled.
 ///
 /// # Returns
@@ -192,40 +183,23 @@ pub(crate) fn primary_button(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     enabled: bool,
-    colors: Palette,
+    _colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let text = text.into();
-    let button = describe_button(div().id(id), text.clone())
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(sz(36.0))
-        .px(sz(16.0))
-        .rounded(sz(7.0))
-        .text_size(sz(13.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text);
-    if enabled {
-        button
-            .bg(colors.accent)
-            .text_color(colors.on_accent)
-            .cursor_pointer()
-            .hover(|style| style.opacity(0.9))
-            .active(|style| style.opacity(0.8))
-            .on_click(on_click)
-    } else {
-        button.bg(colors.surface).text_color(colors.muted)
-    }
+) -> Button {
+    Button::new(id)
+        .primary()
+        .label(text)
+        .disabled(!enabled)
+        .on_click(on_click)
 }
 
-/// A square button showing only an icon, highlighted on hover.
+/// A square button showing only an icon, with a tooltip.
 ///
 /// # Arguments
 /// * `id` - Element ID, unique among its siblings.
 /// * `name` - Icon to draw.
 /// * `description` - Tooltip and spoken name.
-/// * `colors` - Active theme palette.
+/// * `_colors` - Active theme palette; the component library's theme supplies the colors.
 /// * `on_click` - Called when the button is clicked.
 ///
 /// # Returns
@@ -234,22 +208,15 @@ pub(crate) fn icon_button(
     id: impl Into<ElementId>,
     name: IconName,
     description: &'static str,
-    colors: Palette,
+    _colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    describe_button(div().id(id), description)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(sz(32.0))
-        .rounded(sz(8.0))
-        .cursor_pointer()
-        .text_color(colors.muted)
-        .hover(|style| style.bg(colors.hover).text_color(colors.text))
-        .tooltip(tooltip(description))
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .icon(name)
+        .accessibility_label(description)
+        .tooltip(description)
         .on_click(on_click)
-        .child(icon(name, 16.0, colors.muted))
 }
 
 /// A dialog close button.
@@ -267,7 +234,7 @@ pub(crate) fn close_button(
     description: &'static str,
     colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> Button {
     icon_button(id, IconName::X, description, colors, on_click)
 }
 
@@ -325,32 +292,31 @@ pub(crate) fn field_label(colors: Palette, text: impl Into<SharedString>) -> Div
 /// A notice with a tinted icon, wrapping long messages.
 ///
 /// # Arguments
-/// * `colors` - Active theme palette.
-/// * `name` - Icon shown before the text.
+/// * `_colors` - Active theme palette; the component library's theme supplies the colors.
+/// * `name` - Icon shown before the text, which also picks the alert's kind.
 /// * `tint` - Icon color.
 /// * `text` - Notice text.
 ///
 /// # Returns
 /// The notice element.
 pub(crate) fn notice(
-    colors: Palette,
+    _colors: Palette,
     name: IconName,
     tint: Hsla,
     text: impl Into<SharedString>,
-) -> Div {
-    div()
-        .flex()
-        .items_start()
-        .gap(sz(6.0))
-        .child(div().flex_none().pt(sz(1.0)).child(icon(name, 15.0, tint)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(sz(13.0))
-                .text_color(colors.text)
-                .child(text.into()),
-        )
+) -> Alert {
+    let text = text.into();
+    let variant = match name {
+        IconName::CircleCheck => AlertVariant::Success,
+        IconName::TriangleAlert => AlertVariant::Warning,
+        IconName::CircleAlert => AlertVariant::Error,
+        IconName::Info => AlertVariant::Info,
+        _ => AlertVariant::default(),
+    };
+    Alert::new(ElementId::Name(text.clone()), text)
+        .with_variant(variant)
+        .icon(icon(name, 15.0, tint))
+        .text_size(sz(13.0))
 }
 
 /// A single-line text field using the application's preference style.
@@ -423,35 +389,16 @@ pub(crate) fn search_field(
     }
     div()
         .id("search-field")
-        .flex()
         .flex_none()
-        .items_center()
-        .gap(sz(4.0))
         .w(sz(220.0))
-        .h(sz(32.0))
-        .px(sz(10.0))
-        .bg(colors.panel)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(sz(3.0))
         .tooltip(tooltip("Search (F)"))
-        .child(icon(IconName::Search, 18.0, colors.text))
         .child(
-            div().flex_1().min_w_0().child(
-                Input::new(&state)
-                    .appearance(false)
-                    .text_color(colors.text)
-                    .text_size(sz(14.0)),
-            ),
-        )
-        .child(
-            div()
-                .flex_none()
-                .bg(colors.canvas)
-                .rounded(sz(4.0))
-                .px(sz(5.0))
-                .py(sz(2.0))
-                .child(label("F", 10.0, colors.muted)),
+            Input::new(&state)
+                .h(sz(32.0))
+                .bg(colors.panel)
+                .text_size(sz(14.0))
+                .prefix(icon(IconName::Search, 18.0, colors.text))
+                .suffix(Kbd::new(Keystroke::parse("f").expect("valid keystroke"))),
         )
 }
 

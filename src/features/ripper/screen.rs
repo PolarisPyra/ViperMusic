@@ -11,8 +11,8 @@ use crate::{
     platform::{desktop, persistence::settings::Settings},
     shared::ui::{
         controls::{
-            action_button, click, describe_button, field_label, icon_button, label, listen,
-            menu_item, notice, primary_button, sz, text_field, tooltip,
+            action_button, click, field_label, icon_button, label, listen, menu_item, notice,
+            primary_button, sz, text_field, tooltip,
         },
         icons::{icon, IconName},
         text_input::FieldOptions,
@@ -21,11 +21,11 @@ use crate::{
 };
 use gpui::{
     div, img, prelude::*, px, relative, AnyElement, ClickEvent, Context, Div, ElementId,
-    FontWeight, SharedString, Stateful, Window,
+    FontWeight, SharedString, Window,
 };
 use gpui_component::{
-    button::Button, checkbox::Checkbox, input::Input, menu::DropdownMenu, spinner::Spinner,
-    Disableable, Sizable,
+    button::Button, checkbox::Checkbox, input::Input, link::Link, menu::DropdownMenu,
+    progress::Progress, spinner::Spinner, Disableable, Sizable,
 };
 use std::{
     path::{Path, PathBuf},
@@ -405,14 +405,11 @@ fn cover(cover: &Cover, colors: Palette) -> AnyElement {
 fn link(
     id: impl Into<ElementId>,
     text: &'static str,
-    colors: Palette,
+    _colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> Stateful<Div> {
-    describe_button(div().id(id), text)
-        .cursor_pointer()
+) -> Link {
+    Link::new(id)
         .text_size(sz(13.0))
-        .text_color(colors.accent)
-        .hover(|style| style.underline())
         .on_click(on_click)
         .child(text)
 }
@@ -477,12 +474,12 @@ fn lookup_notice(session: &Session, colors: Palette, cx: &Context<ViperApp>) -> 
                         ),
                 )
         }
-        Lookup::Matched { .. } => notice(
+        Lookup::Matched { .. } => div().child(notice(
             colors,
             IconName::CircleCheck,
             colors.accent,
             "Found on MusicBrainz. Check the tags before ripping.",
-        ),
+        )),
         Lookup::NotFound => {
             let url = session.submission_url.clone();
             div()
@@ -915,18 +912,11 @@ fn rip_footer(
 }
 
 /// A progress bar filled to `fraction`.
-fn bar(fraction: f32, height: f32, colors: Palette) -> Div {
-    div()
+/// A progress bar `height` tall, filled to `fraction`.
+fn bar(id: impl Into<ElementId>, fraction: f32, height: f32) -> Progress {
+    Progress::new(id)
+        .value(fraction.clamp(0.0, 1.0) * 100.0)
         .h(sz(height))
-        .rounded(sz(height / 2.0))
-        .bg(colors.border)
-        .child(
-            div()
-                .h_full()
-                .w(relative(fraction.clamp(0.0, 1.0)))
-                .rounded(sz(height / 2.0))
-                .bg(colors.accent),
-        )
 }
 
 fn ripping(rip: &Rip, cancelling: bool, colors: Palette, cx: &Context<ViperApp>) -> Div {
@@ -967,10 +957,10 @@ fn ripping(rip: &Rip, cancelling: bool, colors: Palette, cx: &Context<ViperApp>)
                                 colors,
                                 click(cx, |app, _, _| app.ripper.cancel()),
                             )
-                            .tooltip(tooltip("Stop ripping; tracks already ripped are kept")),
+                            .tooltip("Stop ripping; tracks already ripped are kept"),
                         ),
                 )
-                .child(bar(progress, 8.0, colors).mt(sz(8.0)))
+                .child(bar("rip-progress", progress, 8.0).mt(sz(8.0)))
                 .child(label(detail, 12.0, colors.muted).mt(sz(6.0))),
         )
         .child(progress_rows(rip, colors).mt(sz(16.0)))
@@ -1136,7 +1126,7 @@ fn progress_rows(rip: &Rip, colors: Palette) -> Div {
             };
             let reading = match row {
                 TrackProgress::Reading { read } => Some(
-                    bar(fraction(*read) as f32, 4.0, colors)
+                    bar(("track-progress", index), fraction(*read) as f32, 4.0)
                         .flex_none()
                         .w(sz(120.0)),
                 ),

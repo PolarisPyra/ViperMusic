@@ -24,6 +24,7 @@ pub(crate) fn render(
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
+    toasts::show(app, window, cx);
     let colors = theme::colors(cx);
     let menu_bar = shell::menu_bar::render(cx);
     let sidebar = shell::sidebar::render(app, cx);
@@ -68,7 +69,6 @@ pub(crate) fn render(
         .children(features::tag_editor::render(app, window, cx))
         .children(updates::render_card(app, cx))
         .children(shell::quit_dialog::render(app, cx))
-        .children(toasts::render(app, cx))
         .into_any_element()
 }
 

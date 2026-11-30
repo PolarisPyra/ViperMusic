@@ -1,32 +1,15 @@
-use super::{
-    controls::{click, sz, tooltip},
-    icons::{icon, IconName},
-    theme,
-};
+//! Error notifications, shown with the component library's notification stack.
 use crate::app::ViperApp;
-use gpui::{div, prelude::*, AnyElement, Context};
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+use gpui::Window;
+use gpui_component::{notification::Notification, WindowExt};
 
-/// How long a notification stays visible unless the user dismisses it first.
-const TOAST_LIFETIME: Duration = Duration::from_secs(10);
-/// Oldest notifications are dropped once this many are queued.
-const MAX_TOASTS: usize = 5;
+/// Keys notifications by their message, so an identical one replaces the one already shown.
+struct ErrorNotification;
 
-struct Toast {
-    id: u64,
-    message: String,
-    /// When the toast was first drawn; `None` until then.
-    shown_at: Option<Instant>,
-}
-
-/// Stacked, dismissible notifications shown in the bottom-right corner.
+/// Notifications waiting for the next frame, when the window they are shown in is at hand.
 #[derive(Default)]
 pub(crate) struct Toasts {
-    items: VecDeque<Toast>,
-    next_id: u64,
+    pending: Vec<String>,
 }
 
 impl Toasts {
@@ -36,88 +19,22 @@ impl Toasts {
     /// * `message` - Text shown to the user.
     pub(crate) fn push(&mut self, message: impl Into<String>) {
         let message = message.into();
-        self.items.retain(|toast| toast.message != message);
-        if self.items.len() == MAX_TOASTS {
-            self.items.pop_front();
-        }
-        self.items.push_back(Toast {
-            id: self.next_id,
-            message,
-            shown_at: None,
-        });
-        self.next_id = self.next_id.wrapping_add(1);
-    }
-
-    fn dismiss(&mut self, id: u64) {
-        self.items.retain(|toast| toast.id != id);
+        self.pending.retain(|pending| *pending != message);
+        self.pending.push(message);
     }
 }
 
-/// Draw queued notifications above the player bar and expire old ones.
+/// Show the notifications queued since the last frame.
 ///
 /// # Arguments
 /// * `app` - Application holding the notifications.
-/// * `cx` - Application entity context.
-///
-/// # Returns
-/// The notification stack, or `None` when nothing is queued.
-pub(crate) fn render(app: &mut ViperApp, cx: &mut Context<ViperApp>) -> Option<AnyElement> {
-    let now = Instant::now();
-    let toasts = &mut app.toasts;
-    toasts.items.retain(|toast| {
-        toast
-            .shown_at
-            .is_none_or(|shown_at| now - shown_at < TOAST_LIFETIME)
-    });
-    if toasts.items.is_empty() {
-        return None;
-    }
-    let colors = theme::colors(cx);
-    let mut stack = div()
-        .absolute()
-        .right(sz(16.0))
-        .bottom(sz(128.0))
-        .w(sz(360.0))
-        .flex()
-        .flex_col()
-        .gap(sz(8.0));
-    for toast in &mut toasts.items {
-        let shown_at = *toast.shown_at.get_or_insert(now);
-        app.repaint
-            .request_repaint_after(TOAST_LIFETIME.saturating_sub(now - shown_at));
-        let id = toast.id;
-        stack = stack.child(
-            div()
-                .id(("toast", id))
-                .occlude()
-                .flex()
-                .items_center()
-                .gap(sz(8.0))
-                .bg(colors.surface)
-                .border_1()
-                .border_color(colors.danger)
-                .rounded(sz(8.0))
-                .px(sz(12.0))
-                .py(sz(10.0))
-                .child(icon(IconName::CircleAlert, 18.0, colors.danger))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(sz(12.0))
-                        .text_color(colors.text)
-                        .child(toast.message.clone()),
-                )
-                .child(
-                    div()
-                        .id(("dismiss-toast", id))
-                        .flex_none()
-                        .cursor_pointer()
-                        .tooltip(tooltip("Dismiss"))
-                        .on_click(click(cx, move |app, _, _| app.toasts.dismiss(id)))
-                        .child(icon(IconName::X, 14.0, colors.muted)),
-                ),
+/// * `window` - Window that shows them.
+/// * `cx` - Application context.
+pub(crate) fn show(app: &mut ViperApp, window: &mut Window, cx: &mut gpui::App) {
+    for message in app.toasts.pending.drain(..) {
+        window.push_notification(
+            Notification::error(message.clone()).id1::<ErrorNotification>(message),
+            cx,
         );
     }
-    Some(stack.into_any_element())
 }
