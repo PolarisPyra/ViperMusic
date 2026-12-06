@@ -3,6 +3,12 @@
 All notable changes to Viper Music are documented here, for the people who use it.
 Each release adds its notes at the top; see docs/release.md.
 
+## [26.12.0] - 2026-12-06
+
+### Added
+
+- Viper Music now runs on macOS and Windows, with the same library, playback, Samba shares, CD ripping, tray menu, media keys, and automatic updates as on Linux. Download the disk image for macOS or the installer for Windows from the release page.
+
 ## [26.11.13] - 2026-11-29
 
 ### Changed
