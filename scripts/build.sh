@@ -155,15 +155,17 @@ build_macos() {
   local out_dir="$repo_root/target/macos"
   local app="$out_dir/Viper Music.app"
   local targets=(aarch64-apple-darwin x86_64-apple-darwin)
-  local target binaries=()
+  local target binaries=() target_args=()
   for target in "${targets[@]}"; do
     if command -v rustup > /dev/null; then
       rustup target add "$target" > /dev/null
     fi
-    # Only release packages update themselves; see src/platform/package.rs.
-    VIPER_SELF_UPDATE=1 cargo build --profile dist --target "$target"
+    target_args+=(--target "$target")
     binaries+=("target/$target/dist/viper")
   done
+  # One cargo run builds both halves at once. Only release packages update themselves; see
+  # src/platform/package.rs.
+  VIPER_SELF_UPDATE=1 cargo build --profile dist "${target_args[@]}"
 
   rm -rf "$out_dir"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

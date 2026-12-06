@@ -46,6 +46,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # No debug info: the checks never debug, and it makes linking and the cache much slower.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -53,11 +57,11 @@ jobs:
         with:
           rust-components: clippy
 
-      # Saved only from main, so every branch and pull request starts from main's.
+      # Saved from main and from runs started by hand; pull requests start from main's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
 
       - name: Clippy
         run: cargo clippy --all-targets
