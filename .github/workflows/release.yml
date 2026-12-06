@@ -126,7 +126,7 @@ jobs:
             assets: target/appimage/Viper-Music-x86_64.AppImage
           # Apple silicon; the build adds the Intel half of the universal app.
           - name: macOS
-            os: macos-14
+            os: macos-15
             package: macos
             targets: x86_64-apple-darwin
             assets: |
