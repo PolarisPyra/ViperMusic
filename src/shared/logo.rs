@@ -93,7 +93,7 @@ impl LogoColorway {
     }
 
     /// Bundled 512 pixel PNG of the color way.
-    fn png(self) -> &'static [u8] {
+    pub(crate) fn png(self) -> &'static [u8] {
         match self {
             Self::Original => include_bytes!("../../assets/logos/original.png"),
             Self::Ocean => include_bytes!("../../assets/logos/ocean.png"),
@@ -163,7 +163,6 @@ pub(crate) fn window_icon(logo: &DynamicImage) -> image::RgbaImage {
 ///
 /// # Errors
 /// Returns an I/O error if the launcher or icons cannot be read, written, or removed.
-#[cfg(target_os = "linux")]
 pub(crate) fn install_launcher_icon(colorway: LogoColorway) -> std::io::Result<bool> {
     use std::{
         env, fs, io,
@@ -246,7 +245,6 @@ pub(crate) fn install_launcher_icon(colorway: LogoColorway) -> std::io::Result<b
 /// HACK: see [`install_launcher_icon`]. The taskbar looks up a window's icon in this cache when the
 /// window appears, and the desktop otherwise rebuilds it on its own schedule. Blocks until the
 /// rebuild finishes; desktops without the tool skip it.
-#[cfg(target_os = "linux")]
 pub(crate) fn refresh_launcher_cache() {
     let _ = std::process::Command::new("kbuildsycoca6").output();
 }

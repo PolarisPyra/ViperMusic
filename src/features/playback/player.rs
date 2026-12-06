@@ -145,7 +145,7 @@ pub struct Playback {
     tracks: Arc<Vec<Track>>,
     /// Whether the user turned gapless playback on.
     gapless: bool,
-    #[cfg(target_os = "linux")]
+    /// Account for SMB shares, which playback copies tracks from before decoding them.
     smb_auth: Option<crate::features::library::smb::SmbAuth>,
 }
 
@@ -206,7 +206,6 @@ impl Playback {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn set_smb_auth(&mut self, auth: crate::features::library::smb::SmbAuth) {
         self.smb_auth = Some(auth);
     }
@@ -531,17 +530,12 @@ impl Playback {
             return;
         };
         let path = track.path.clone();
-        #[cfg(target_os = "linux")]
         let smb_auth = self.smb_auth.clone();
         let (sender, receiver) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("music-gapless-prepare".to_owned())
             .spawn(move || {
-                let result = Self::open_decoder_with_auth(
-                    &path,
-                    #[cfg(target_os = "linux")]
-                    smb_auth.as_ref(),
-                );
+                let result = Self::open_decoder_with_auth(&path, smb_auth.as_ref());
                 let _ = sender.send(result);
             });
         match worker {
@@ -961,18 +955,13 @@ impl Playback {
     }
 
     fn open_decoder(&self, path: &Path) -> Result<Decoder<BufReader<File>>, String> {
-        Self::open_decoder_with_auth(
-            path,
-            #[cfg(target_os = "linux")]
-            self.smb_auth.as_ref(),
-        )
+        Self::open_decoder_with_auth(path, self.smb_auth.as_ref())
     }
 
     fn open_decoder_with_auth(
         path: &Path,
-        #[cfg(target_os = "linux")] smb_auth: Option<&crate::features::library::smb::SmbAuth>,
+        smb_auth: Option<&crate::features::library::smb::SmbAuth>,
     ) -> Result<Decoder<BufReader<File>>, String> {
-        #[cfg(target_os = "linux")]
         let staged_path = if crate::features::library::is_smb_path(path) {
             let auth = smb_auth.ok_or_else(|| {
                 "Reconnect to the SMB share in Preferences to play this track".to_owned()
@@ -985,12 +974,8 @@ impl Playback {
         } else {
             None
         };
-        #[cfg(target_os = "linux")]
         let local_path = staged_path.as_deref().unwrap_or(path);
-        #[cfg(not(target_os = "linux"))]
-        let local_path = path;
         let cleanup_staged = || {
-            #[cfg(target_os = "linux")]
             if let Some(staged_path) = staged_path.as_ref() {
                 let parent = staged_path.parent().map(std::path::Path::to_owned);
                 let _ = std::fs::remove_file(staged_path);
@@ -1067,7 +1052,6 @@ impl Default for Playback {
             volume: 70,
             tracks: Arc::default(),
             gapless: false,
-            #[cfg(target_os = "linux")]
             smb_auth: None,
         }
     }

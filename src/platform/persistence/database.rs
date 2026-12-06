@@ -87,12 +87,21 @@ pub(crate) fn legacy_database_path() -> io::Result<PathBuf> {
         .join("musicplayer.sqlite3"))
 }
 
+/// Folder that holds the app's settings folder.
+///
+/// Linux keeps `~/.config`, where every earlier release stored the database. macOS uses
+/// `~/Library/Application Support` and Windows the roaming `AppData` folder.
+///
+/// # Errors
+/// Returns `NotFound` if the home folder is unknown.
 fn config_directory() -> io::Result<PathBuf> {
-    let home = env::var_os("HOME")
-        .or_else(|| env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "home directory is unavailable"))?;
-    Ok(home.join(".config"))
+    let directory = if cfg!(target_os = "linux") {
+        env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"))
+    } else {
+        dirs::config_dir()
+    };
+    directory
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "home directory is unavailable"))
 }
 
 fn parent_directory(path: &std::path::Path) -> io::Result<&std::path::Path> {

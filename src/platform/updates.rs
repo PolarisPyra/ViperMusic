@@ -1,10 +1,10 @@
 //! Keeps Viper Music up to date from its GitHub releases. Shortly after launch and then every hour
-//! it checks the latest release, and an AppImage downloads the new AppImage, checks it against the
-//! digest GitHub publishes, and moves it into place. The new version runs from the next start; the
-//! update card and Preferences offer a restart. A copy that is not a release AppImage (a dev or
-//! source build) cannot replace itself, so it only reports the version.
+//! it checks the latest release, and a copy that can replace itself (see [`Package`]) downloads
+//! its platform's asset, checks it against the digest GitHub publishes, and installs it. The new
+//! version runs from the next start; the update card and Preferences offer a restart. Any other
+//! copy, such as a dev or source build, only reports the version.
 
-use crate::shared::repaint::Repaint;
+use crate::{platform::package::Package, shared::repaint::Repaint};
 use anyhow::{ensure, Context};
 use sha2::{Digest, Sha256};
 use std::{
@@ -39,7 +39,7 @@ const CARD_ENTER: Duration = Duration::from_millis(350);
 /// How far above its place the update card starts, in points.
 const CARD_ENTER_OFFSET: f32 = 10.0;
 
-/// AppImage the app starts again into once it has quit, set by [`Updater::restart`].
+/// Program the app starts again into once it has quit, set by [`Updater::restart`].
 static RESTART_INTO: OnceLock<PathBuf> = OnceLock::new();
 
 /// Where updating stands.
@@ -108,16 +108,6 @@ struct Asset {
     digest: Option<String>,
 }
 
-/// The AppImage this copy runs from, when it is a release AppImage that can replace itself.
-fn installed_appimage() -> Option<PathBuf> {
-    if cfg!(debug_assertions) {
-        return None;
-    }
-    std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|path| path.is_file())
-}
-
 impl Updater {
     /// Start the background checks.
     ///
@@ -128,6 +118,9 @@ impl Updater {
     /// The updater whose state the UI shows.
     pub(crate) fn start(repaint: Repaint) -> Self {
         let updater = Self::default();
+        if let Some(package) = Package::current() {
+            package.clean_up();
+        }
         let _ = updater.shared.repaint.set(repaint);
         let shared = Arc::clone(&updater.shared);
         let spawned = thread::Builder::new()
@@ -176,8 +169,8 @@ impl Updater {
         if !matches!(self.shared.state(), Some(UpdateState::Ready { .. })) {
             return false;
         }
-        installed_appimage().is_some_and(|path| {
-            let _ = RESTART_INTO.set(path);
+        Package::current().is_some_and(|package| {
+            let _ = RESTART_INTO.set(package.executable().to_path_buf());
             true
         })
     }
@@ -368,32 +361,33 @@ impl Shared {
             return Ok(());
         }
         let version = latest.to_string();
-        let Some(target) = installed_appimage() else {
+        let Some(package) = Package::current() else {
             self.set(UpdateState::Available { version });
             return Ok(());
         };
+        let name = package.asset_name();
         let asset = release
             .assets
             .iter()
-            .find(|asset| asset.name.ends_with(".AppImage"))
-            .context("The release has no AppImage")?;
+            .find(|asset| asset.name == name)
+            .with_context(|| format!("The release has no {name}"))?;
         let digest = asset
             .digest
             .as_deref()
             .and_then(|digest| digest.strip_prefix("sha256:"))
-            .context("The release does not publish the AppImage's checksum")?;
-        self.download(&asset.browser_download_url, digest, &target, &version)?;
+            .with_context(|| format!("The release does not publish the checksum of {name}"))?;
+        self.download(&asset.browser_download_url, digest, &package, &version)?;
         self.set(UpdateState::Ready { version });
         Ok(())
     }
 
-    /// Download the AppImage beside `target`, check its SHA-256, and move it over `target`. The
-    /// running copy keeps its open file, so it plays on until the restart.
+    /// Download the update beside `package`, check its SHA-256, and install it. The running copy
+    /// keeps its open files, so it plays on until the restart.
     fn download(
         &self,
         url: &str,
         sha256: &str,
-        target: &Path,
+        package: &Package,
         version: &str,
     ) -> anyhow::Result<()> {
         let body = agent(DOWNLOAD_TIMEOUT)
@@ -403,7 +397,7 @@ impl Shared {
             .into_body();
         let total = body.content_length();
         let mut response = body.into_reader();
-        let partial = target.with_extension("download");
+        let partial = package.download_path();
         let result = (|| {
             let mut file = fs::File::create(&partial)
                 .with_context(|| format!("Could not write {}", partial.display()))?;
@@ -445,15 +439,10 @@ impl Shared {
                 });
             ensure!(
                 got.eq_ignore_ascii_case(sha256),
-                "The downloaded AppImage does not match its checksum"
+                "The download does not match its checksum"
             );
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
-            }
-            fs::rename(&partial, target)
-                .with_context(|| format!("Could not replace {}", target.display()))
+            drop(file);
+            package.install(&partial)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&partial);
@@ -465,7 +454,7 @@ impl Shared {
 /// The installed update to start once the app has quit, if the user asked to restart into it.
 ///
 /// # Returns
-/// The AppImage to run, or `None` for a plain quit.
+/// The program to run, or `None` for a plain quit.
 pub fn restart_target() -> Option<&'static Path> {
     RESTART_INTO.get().map(PathBuf::as_path)
 }

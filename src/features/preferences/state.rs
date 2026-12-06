@@ -6,13 +6,9 @@ pub(crate) struct PreferencesState {
     pub(crate) update_state: crate::platform::updates::UpdateState,
     pub(crate) lastfm_api_key_draft: String,
     pub(crate) lastfm_api_secret_draft: String,
-    #[cfg(target_os = "linux")]
     pub(crate) smb_url_draft: String,
-    #[cfg(target_os = "linux")]
     pub(crate) smb_username: String,
-    #[cfg(target_os = "linux")]
     pub(crate) smb_password: String,
-    #[cfg(target_os = "linux")]
     pub(crate) smb_workgroup: String,
 }
 
@@ -24,13 +20,9 @@ impl PreferencesState {
             update_state: crate::platform::updates::UpdateState::Idle,
             lastfm_api_key_draft,
             lastfm_api_secret_draft,
-            #[cfg(target_os = "linux")]
             smb_url_draft: String::new(),
-            #[cfg(target_os = "linux")]
             smb_username: String::new(),
-            #[cfg(target_os = "linux")]
             smb_password: String::new(),
-            #[cfg(target_os = "linux")]
             smb_workgroup: String::new(),
         }
     }

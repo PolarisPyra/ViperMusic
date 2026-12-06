@@ -1,3 +1,6 @@
+// Release builds on Windows open no console window beside the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::{
     thread,
     time::{Duration, Instant},
@@ -22,13 +25,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     viper::run();
     // Restarting into an installed update: release the instance lock, then become the new copy.
-    if let Some(appimage) = viper::restart_target() {
+    if let Some(program) = viper::restart_target() {
         drop(instance);
+        let mut command = std::process::Command::new(program);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
-            return Err(std::process::Command::new(appimage).exec().into());
+            return Err(command.exec().into());
         }
+        // Windows cannot replace a running process, so the new copy starts beside this one.
+        #[cfg(not(unix))]
+        command.spawn()?;
     }
     Ok(())
 }

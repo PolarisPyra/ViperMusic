@@ -79,6 +79,8 @@ pub(crate) fn create(
 
     TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        // Like the Linux tray, a click opens the menu.
+        .with_menu_on_left_click(true)
         .with_tooltip("Viper Music")
         .with_icon(icon(logo)?)
         .build()

@@ -73,6 +73,13 @@ pub(crate) enum RipEvent {
 static WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether a rip worker is still running, even one the app hasn't polled since it finished.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(
+        dead_code,
+        reason = "only the Linux tray's forced exit waits for a rip"
+    )
+)]
 pub(crate) fn ripping() -> bool {
     WORKERS.load(Ordering::Relaxed) > 0
 }

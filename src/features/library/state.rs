@@ -91,7 +91,7 @@ impl LibraryFeature {
     pub(crate) fn start_scan(
         &mut self,
         root: PathBuf,
-        #[cfg(target_os = "linux")] smb_auth: Option<super::smb::SmbAuth>,
+        smb_auth: Option<super::smb::SmbAuth>,
     ) -> Result<(), String> {
         self.background.cancel_artwork_scan();
         self.background.clear_watch_state();
@@ -101,11 +101,7 @@ impl LibraryFeature {
         self.view.highlighted_album = None;
         self.view.selected_song = None;
         self.scanning = true;
-        match self.background.start_scan(
-            root,
-            #[cfg(target_os = "linux")]
-            smb_auth,
-        ) {
+        match self.background.start_scan(root, smb_auth) {
             Ok(progress) => {
                 self.progress = progress;
                 Ok(())

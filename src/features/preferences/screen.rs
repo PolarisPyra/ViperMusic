@@ -462,7 +462,11 @@ fn view(
         .child(section_title("Interface scale", colors).mt(sz(20.0)))
         .child(zoom_slider)
         .child(hint(
-            "You can also press Ctrl + and Ctrl − to zoom, and Ctrl 0 to reset.",
+            if cfg!(target_os = "macos") {
+                "You can also press ⌘ + and ⌘ − to zoom, and ⌘ 0 to reset."
+            } else {
+                "You can also press Ctrl + and Ctrl − to zoom, and Ctrl 0 to reset."
+            },
             colors,
         ))
         .child(section_title("Albums", colors).mt(sz(20.0)))
@@ -545,15 +549,12 @@ fn draft_field(
     )
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 fn connections(
     app: &mut ViperApp,
     colors: Palette,
     window: &mut Window,
     cx: &mut Context<ViperApp>,
 ) -> AnyElement {
-    let page = page();
-    #[cfg(target_os = "linux")]
     let page = {
         use std::sync::atomic::Ordering;
         let library = &app.library;
@@ -620,7 +621,7 @@ fn connections(
                 .child(name)
                 .child(input)
         };
-        page.child(section_title("Samba / SMB share", colors))
+        page().child(section_title("Samba / SMB share", colors))
             .child(format!("Status: {status}"))
             .child(div().mt(sz(8.0)).mb(sz(10.0)).child(
                 "Connect directly to a network share. Share details are stored in SQLite, and the password is saved in the operating system's credential store.",

@@ -21,8 +21,7 @@ impl ViperApp {
                     self.last_observed_track = self
                         .last_observed_track
                         .and_then(|index| update.track_remap.get(index).copied().flatten());
-                    #[cfg(target_os = "linux")]
-                    self.sync_mpris();
+                    self.sync_media_controls();
                     if update.selected_album_cleared {
                         self.workbench.show_album_details = false;
                     }

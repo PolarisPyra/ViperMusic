@@ -8,23 +8,17 @@ impl ViperApp {
         self.last_observed_track = None;
         self.artwork_cache.clear();
 
-        if let Err(error) = self.library.start_scan(
-            root,
-            #[cfg(target_os = "linux")]
-            self.smb_auth.clone(),
-        ) {
+        if let Err(error) = self.library.start_scan(root, self.smb_auth.clone()) {
             self.toasts.push(error);
         }
-        #[cfg(target_os = "linux")]
-        self.sync_mpris();
+        self.sync_media_controls();
     }
 
     pub(super) fn poll_scan(&mut self) -> bool {
         let Some(completion) = self.library.poll_scan() else {
             return false;
         };
-        #[cfg(target_os = "linux")]
-        self.sync_mpris();
+        self.sync_media_controls();
         match completion {
             ScanCompletion::Loaded { warning } => {
                 if let Some(warning) = warning {

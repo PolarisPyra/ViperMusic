@@ -62,10 +62,10 @@ pub struct ViperApp {
     pub(crate) restart_requested: bool,
     /// Set when the user chose to quit once the disc is done; handled like `restart_requested`.
     pub(crate) quit_when_done: bool,
-    #[cfg(target_os = "linux")]
+    /// Account for the SMB share the library is on, if any.
     pub(super) smb_auth: Option<crate::features::library::smb::SmbAuth>,
-    #[cfg(target_os = "linux")]
-    pub(crate) mpris: crate::features::playback::mpris::MprisBridge,
+    /// The desktop's now-playing panel and media keys.
+    pub(crate) media_controls: crate::features::playback::media_controls::MediaControls,
     /// Wakes the poll loop from background threads and asks for redraws.
     pub(crate) repaint: Repaint,
     /// Focus of the window's root, which receives the global keyboard shortcuts.
@@ -119,28 +119,23 @@ impl ViperApp {
                 ),
             };
         let saved_path = settings.music_path.clone();
-        #[cfg(target_os = "linux")]
         let saved_samba = crate::platform::persistence::settings::load_samba_settings()
             .ok()
             .flatten();
-        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut preferences = PreferencesState::new(
             lastfm_settings.api_key.expose_secret().to_owned(),
             lastfm_settings.api_secret.expose_secret().to_owned(),
         );
-        #[cfg(target_os = "linux")]
+        if let Some(samba) = &saved_samba {
+            preferences.smb_url_draft.clone_from(&samba.share_url);
+            preferences.smb_username.clone_from(&samba.username);
+            preferences.smb_password = samba.password.expose_secret().to_owned();
+            preferences.smb_workgroup.clone_from(&samba.workgroup);
+        } else if let Some(path) = saved_path
+            .as_deref()
+            .filter(|path| crate::features::library::is_smb_path(path))
         {
-            if let Some(samba) = &saved_samba {
-                preferences.smb_url_draft.clone_from(&samba.share_url);
-                preferences.smb_username.clone_from(&samba.username);
-                preferences.smb_password = samba.password.expose_secret().to_owned();
-                preferences.smb_workgroup.clone_from(&samba.workgroup);
-            } else if let Some(path) = saved_path
-                .as_deref()
-                .filter(|path| crate::features::library::is_smb_path(path))
-            {
-                preferences.smb_url_draft = path.to_string_lossy().into_owned();
-            }
+            preferences.smb_url_draft = path.to_string_lossy().into_owned();
         }
         let startup_page = match settings.startup_view {
             StartupView::Home => Page::Home,
@@ -156,8 +151,7 @@ impl ViperApp {
         Playback::spawn_driver(&playback);
         let discord_presence = DiscordPresenceService::new(&playback);
         let lastfm_service = LastFmService::new(&playback);
-        #[cfg(target_os = "linux")]
-        let mpris = crate::features::playback::mpris::MprisBridge::new(
+        let media_controls = crate::features::playback::media_controls::MediaControls::new(
             Arc::clone(&playback),
             repaint.clone(),
         );
@@ -182,7 +176,6 @@ impl ViperApp {
             updater: crate::platform::updates::Updater::start(repaint.clone()),
             restart_requested: false,
             quit_when_done: false,
-            #[cfg(target_os = "linux")]
             smb_auth: saved_samba
                 .as_ref()
                 .map(|samba| crate::features::library::smb::SmbAuth {
@@ -190,8 +183,7 @@ impl ViperApp {
                     password: samba.password.clone(),
                     workgroup: samba.workgroup.clone(),
                 }),
-            #[cfg(target_os = "linux")]
-            mpris,
+            media_controls,
             repaint,
             focus: cx.focus_handle(),
             inputs: TextInputs::default(),
@@ -204,7 +196,6 @@ impl ViperApp {
             app.toasts.push(error);
         }
         if let Some(path) = saved_path {
-            #[cfg(target_os = "linux")]
             if crate::features::library::is_smb_path(&path) {
                 let Some(auth) = app.smb_auth.clone() else {
                     app.toasts
@@ -239,10 +230,9 @@ impl ViperApp {
         }
     }
 
-    /// Publish the current library to the MPRIS media controls.
-    #[cfg(target_os = "linux")]
-    pub(super) fn sync_mpris(&self) {
-        self.mpris.set_library(
+    /// Publish the current library to the system media controls.
+    pub(super) fn sync_media_controls(&self) {
+        self.media_controls.set_library(
             Arc::clone(&self.library.model.tracks),
             Arc::clone(&self.library.model.track_album),
             &self.library.model.albums,
@@ -307,7 +297,7 @@ impl ViperApp {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    /// Save the share details from Preferences, then scan the share.
     pub(crate) fn connect_smb_share(&mut self) {
         let url = self.preferences.smb_url_draft.trim().to_owned();
         let result = (|| -> anyhow::Result<()> {

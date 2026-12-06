@@ -79,53 +79,46 @@ pub(crate) fn load_track_artwork(path: &Path) -> Option<Vec<u8>> {
 /// println!("Found {} tracks", library.tracks.len());
 /// ```
 pub fn scan_library(root: &Path, cancel: &AtomicBool, progress: &ScanProgress) -> Library {
-    #[cfg(target_os = "linux")]
-    return scan_library_with_auth(root, cancel, progress, None);
-    #[cfg(not(target_os = "linux"))]
-    scan_library_with_auth(root, cancel, progress)
+    scan_library_with_auth(root, cancel, progress, None)
 }
 
 pub(crate) fn scan_library_with_auth(
     root: &Path,
     cancel: &AtomicBool,
     progress: &ScanProgress,
-    #[cfg(target_os = "linux")] smb_auth: Option<super::smb::SmbAuth>,
+    smb_auth: Option<super::smb::SmbAuth>,
 ) -> Library {
     let mut refreshed_cache = TrackMetadataCache::default();
     let missing_metadata_tracks = AtomicUsize::new(0);
     let mut audio_paths = Vec::new();
-    #[cfg(target_os = "linux")]
     let mut smb_fingerprints = HashMap::new();
     let mut skipped_empty_files = Vec::new();
     let mut scan_errors = Vec::new();
     let mut unreadable_directories = 0;
-    let is_smb = cfg!(target_os = "linux") && super::is_smb_path(root);
+    let is_smb = super::is_smb_path(root);
     let cache = if is_smb {
         TrackMetadataCache::default()
     } else {
         TrackMetadataCache::load()
     };
     if is_smb {
-        #[cfg(target_os = "linux")]
-        {
-            if let Some(auth) = smb_auth.as_ref() {
-                match super::smb::scan(&root.to_string_lossy(), auth, cancel) {
-                    Ok(entries) => {
-                        for entry in entries {
-                            if let Some(fingerprint) = entry.fingerprint {
-                                smb_fingerprints.insert(entry.path.clone(), fingerprint);
-                            }
-                            audio_paths.push(entry.path);
+        if let Some(auth) = smb_auth.as_ref() {
+            match super::smb::scan(&root.to_string_lossy(), auth, cancel) {
+                Ok(entries) => {
+                    for entry in entries {
+                        if let Some(fingerprint) = entry.fingerprint {
+                            smb_fingerprints.insert(entry.path.clone(), fingerprint);
                         }
-                    }
-                    Err(error) => {
-                        eprintln!("Could not scan SMB music share: {error}");
-                        unreadable_directories = 1;
+                        audio_paths.push(entry.path);
                     }
                 }
-            } else {
-                unreadable_directories = 1;
+                Err(error) => {
+                    eprintln!("Could not scan SMB music share: {error}");
+                    unreadable_directories = 1;
+                }
             }
+        } else {
+            unreadable_directories = 1;
         }
     } else {
         scan_dir(
@@ -139,7 +132,6 @@ pub(crate) fn scan_library_with_auth(
     if cancel.load(Ordering::Relaxed) {
         return Library::default();
     }
-    #[cfg(target_os = "linux")]
     let mut smb_album_art: HashMap<(String, String, bool), Arc<[u8]>> = HashMap::new();
     progress.phase.store(1, Ordering::Relaxed);
     progress.total.store(audio_paths.len(), Ordering::Relaxed);
@@ -169,7 +161,6 @@ pub(crate) fn scan_library_with_auth(
         progress.completed.fetch_add(1, Ordering::Relaxed);
         LocalScan::Track(track, metadata)
     };
-    #[cfg(target_os = "linux")]
     let scanned: Vec<_> = if is_smb {
         let Some(auth) = smb_auth.as_ref() else {
             return Library {
@@ -313,8 +304,6 @@ pub(crate) fn scan_library_with_auth(
     } else {
         audio_paths.par_iter().map(scan_path).collect()
     };
-    #[cfg(not(target_os = "linux"))]
-    let scanned: Vec<_> = audio_paths.par_iter().map(scan_path).collect();
     // The paths are now owned by the scanned Track values; release the original
     // directory-walk list before assembling the final library and cover art.
     drop(audio_paths);
@@ -363,15 +352,12 @@ pub(crate) fn scan_library_with_auth(
     let mut track_album = vec![None; tracks.len()];
     progress.total.fetch_add(groups.len(), Ordering::Relaxed);
     progress.phase.store(2, Ordering::Relaxed);
-    for (_key, mut album_tracks) in groups {
+    for (key, mut album_tracks) in groups {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         album_tracks.sort_by(|&left, &right| tracks[left].playback_order(&tracks[right]));
-        #[cfg(target_os = "linux")]
-        let art = smb_album_art.remove(&_key);
-        #[cfg(not(target_os = "linux"))]
-        let art = None;
+        let art = smb_album_art.remove(&key);
         let album_index = albums.len();
         for &track_index in &album_tracks {
             track_album[track_index] = Some(super::model::AlbumIndex::new(album_index));

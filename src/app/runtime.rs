@@ -33,7 +33,7 @@ fn window_size(settings: &Settings) -> [f32; 2] {
         .unwrap_or([1440.0, 900.0])
 }
 
-/// Take the volume MPRIS set on `playback` into `settings`, so the slider shows it and it is saved.
+/// Take the volume the media controls set on `playback` into `settings`, so the slider shows it and it is saved.
 ///
 /// # Returns
 /// Whether the volume changed and needs saving.
@@ -92,7 +92,11 @@ impl ViperApp {
             cx.new(|cx| Root::new(view, window, cx))
         });
         match opened {
-            Ok(handle) => app.update(cx, |app, _| app.window = Some(handle.into())),
+            Ok(handle) => {
+                // Windows gives a new window the executable's icon, not the chosen one.
+                crate::platform::app_icon::show_on_windows(colorway);
+                app.update(cx, |app, _| app.window = Some(handle.into()));
+            }
             Err(error) => {
                 eprintln!("The window could not open: {error:#}");
                 app.update(cx, |app, cx| app.quit(cx));
@@ -125,7 +129,11 @@ impl ViperApp {
                 cx.defer(move |cx| Self::open_window(&app, cx));
             }
             // Wayland ignores focus requests, so bring the window forward by recreating it.
-            Some(_) if !window_active => self.reopen_window(cx),
+            Some(_) if !window_active && cfg!(target_os = "linux") => self.reopen_window(cx),
+            Some(window) if !window_active => {
+                cx.activate(true);
+                let _ = window.update(cx, |_, window, _| window.activate_window());
+            }
             Some(_) => {}
         }
     }
@@ -246,13 +254,12 @@ impl ViperApp {
         );
     }
 
-    /// Apply the selected color way to the tray and launcher icons when it has changed.
+    /// Apply the selected color way to the tray and app icons when it has changed.
     fn sync_logo(&mut self) {
         let colorway = self.settings.logo;
         if self.applied_logo == Some(colorway) {
             return;
         }
-        #[cfg(target_os = "linux")]
         let changed_while_open = self.applied_logo.is_some();
         self.applied_logo = Some(colorway);
         if let Some(tray) = &self.tray {
@@ -260,8 +267,7 @@ impl ViperApp {
                 eprintln!("System tray icon could not change: {error}");
             }
         }
-        #[cfg(target_os = "linux")]
-        match crate::shared::logo::install_launcher_icon(colorway) {
+        match crate::platform::app_icon::show(colorway) {
             // HACK: see `install_launcher_icon`. The desktop reads the launcher icon when a window
             // opens, so the window reopens only after the taskbar has loaded the rebuilt application
             // cache. Plasma's taskbar took about half a second, and keeps the old icon if the window
@@ -296,12 +302,9 @@ impl ViperApp {
                 updated = true;
             }
         }
-        #[cfg(target_os = "linux")]
         if updated {
-            self.sync_mpris();
+            self.sync_media_controls();
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = updated;
     }
 
     /// Carry out a request raised by a view.
@@ -310,10 +313,7 @@ impl ViperApp {
     /// * `action` - Request to handle.
     pub(crate) fn handle_action(&mut self, action: AppAction) {
         match action {
-            AppAction::ConnectSmbShare => {
-                #[cfg(target_os = "linux")]
-                self.connect_smb_share();
-            }
+            AppAction::ConnectSmbShare => self.connect_smb_share(),
             AppAction::SaveLastFmSettings => self.save_lastfm_settings_from_preferences(),
             AppAction::StartLastFmAuth => {
                 self.save_lastfm_settings_from_preferences();
@@ -420,7 +420,7 @@ mod tests {
     };
 
     #[test]
-    fn volume_set_over_mpris_is_shown_and_saved() {
+    fn volume_set_from_media_controls_is_shown_and_saved() {
         let mut settings = Settings::default();
         let mut playback = Playback::default();
         playback.volume = settings.volume;

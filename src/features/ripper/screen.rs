@@ -148,7 +148,7 @@ fn destination(ripper: &RipperFeature, settings: &Settings) -> Option<PathBuf> {
                 .clone()
                 .filter(|path| !is_smb_path(path))
         })
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Music")))
+        .or_else(|| dirs::home_dir().map(|home| home.join("Music")))
 }
 
 /// Ask for the folder albums are ripped into.

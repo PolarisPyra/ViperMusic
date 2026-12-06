@@ -19,7 +19,7 @@ pub(in crate::workbench) const HEIGHT: f32 = 34.0;
 /// Width of every menu popup.
 const MENU_WIDTH: f32 = 220.0;
 
-/// Shortcuts listed in the Keyboard Shortcuts dialog.
+/// Shortcuts listed in the Keyboard Shortcuts dialog. "Ctrl" is shown as the platform's command key.
 const SHORTCUTS: [(&str, &str); 10] = [
     ("F", "Focus search"),
     ("Arrows", "Move the selection"),
@@ -229,7 +229,7 @@ pub(in crate::workbench) fn render_shortcuts(
                     .rounded(sz(4.0))
                     .text_size(sz(11.0))
                     .text_color(colors.muted)
-                    .child(shortcut),
+                    .child(crate::platform::desktop::command_keys(shortcut)),
             )
     });
     Some(

@@ -1,6 +1,5 @@
 //! Audio playback state, queue controls, and desktop media integration.
-#[cfg(target_os = "linux")]
-pub(crate) mod mpris;
+pub(crate) mod media_controls;
 mod player;
 
 pub use player::Playback;

@@ -209,7 +209,7 @@ impl LibraryBackgroundTasks {
     pub(crate) fn start_scan(
         &mut self,
         root: PathBuf,
-        #[cfg(target_os = "linux")] smb_auth: Option<super::smb::SmbAuth>,
+        smb_auth: Option<super::smb::SmbAuth>,
     ) -> Result<Arc<ScanProgress>, String> {
         let (sender, receiver) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -221,15 +221,12 @@ impl LibraryBackgroundTasks {
         if let Err(error) = std::thread::Builder::new()
             .name("music-library-scan".into())
             .spawn(move || {
-                #[cfg(target_os = "linux")]
                 let library = super::scan_library_with_auth(
                     &root,
                     &worker_cancel,
                     &worker_progress,
                     smb_auth,
                 );
-                #[cfg(not(target_os = "linux"))]
-                let library = super::scan_library(&root, &worker_cancel, &worker_progress);
                 let _ = sender.send(library);
             })
         {
