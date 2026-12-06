@@ -252,9 +252,23 @@ mod macos {
     /// Returns the NetFS error if the mount fails.
     pub(super) fn mount(server: &str, share: &str, auth: &SmbAuth) -> io::Result<()> {
         let url = format!("smb://{}/{}", escape(server), escape(share));
-        let url = CFURL::from_string(&CFString::new(&url)).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "the share URL is not valid")
-        })?;
+        let text = CFString::new(&url);
+        // SAFETY: `text` is a live string, and a null base makes the URL absolute.
+        let url = unsafe {
+            core_foundation::url::CFURLCreateWithString(
+                core_foundation_sys::base::kCFAllocatorDefault,
+                text.as_concrete_TypeRef(),
+                ptr::null(),
+            )
+        };
+        if url.is_null() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the share URL is not valid",
+            ));
+        }
+        // SAFETY: `url` is a new, non-null URL this function owns, as Create functions return.
+        let url = unsafe { CFURL::wrap_under_create_rule(url) };
         let mut open_options =
             CFMutableDictionary::<CFString, core_foundation::base::CFType>::new();
         // NetFS's kNAUIOptionKey set to kNAUIOptionNoUI: fail instead of asking with a dialog.
