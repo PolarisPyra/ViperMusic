@@ -17,7 +17,7 @@
 #   scripts/release.sh YY.M.N           The same, for exactly that version.
 #   scripts/release.sh next             Print the version that bump gives, and change nothing.
 #   scripts/release.sh watch YY.M.N     Follow YY.M.N's build to the end, then check that its
-#                                       GitHub release has the AppImage.
+#                                       GitHub release has every platform's package.
 #   scripts/release.sh version YY.M.N   Write a version into Cargo.toml and Cargo.lock. `next`
 #                                       works here too.
 #   scripts/release.sh notes YY.M.N     Publish YY.M.N's section of CHANGELOG.md to its GitHub
@@ -35,7 +35,8 @@
 #   scripts/release.sh ci-tag YY.M.N    Tag the commit that set YY.M.N, push the tag, and write it
 #                                       to the step's `tag` output.
 #   scripts/release.sh ci-release       Create the GitHub release for $RELEASE_TAG with its section
-#                                       of CHANGELOG.md and the AppImage scripts/build.sh built.
+#                                       of CHANGELOG.md and the packages scripts/build.sh built on
+#                                       each platform.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,7 +46,16 @@ WORKFLOW=release.yml
 # The branch the Release workflow keeps the next release on, for its pull request. Only it writes
 # there.
 RELEASE_BRANCH=release
-APPIMAGE=target/appimage/Viper-Music-x86_64.AppImage
+# The packages the Release workflow's publish job downloads, which every release carries. Installed
+# copies update from the first three; src/platform/package.rs names them too.
+ASSETS_DIR=target/release-assets
+ASSETS=(
+  Viper-Music-x86_64.AppImage
+  Viper-Music-x86_64.exe
+  Viper-Music-macOS.zip
+  Viper-Music-Setup-x86_64.exe
+  Viper-Music-macOS.dmg
+)
 
 die() {
   echo "$*" >&2
@@ -191,7 +201,7 @@ cut_release() {
   echo "Released $tag. The build: $(gh run view "$run" --json url -q .url)"
 }
 
-# Follows a release's build to the end, then checks that its GitHub release has the AppImage.
+# Follows a release's build to the end, then checks that its GitHub release has every package.
 # Ctrl-C stops only the watching, not the build.
 watch_release() {
   local version="${1#v}"
@@ -209,8 +219,11 @@ watch_release() {
   gh run view "$run" --json jobs -q '.jobs[] | "  \(.name): \(.conclusion)"'
 
   step "Checking the GitHub release $tag"
-  gh release view "$tag" --json assets -q '.assets[].name' | grep -q '\.AppImage$' \
-    || die "The GitHub release $tag has no AppImage."
+  local published asset
+  published=$(gh release view "$tag" --json assets -q '.assets[].name')
+  for asset in "${ASSETS[@]}"; do
+    grep -qxF "$asset" <<< "$published" || die "The GitHub release $tag has no $asset."
+  done
   echo "Installed copies will update to $version. Download:"
   gh release view "$tag" --json assets -q '.assets[] | "  \(.url)"'
 }
@@ -278,14 +291,18 @@ ci_tag() {
 }
 
 # Creates the GitHub release with the tag's section of CHANGELOG.md, which release.sh committed
-# before tagging, and the AppImage. The AppImage keeps the same name in every release, so GitHub's
-# /releases/latest/download/Viper-Music-x86_64.AppImage always points at the newest one.
+# before tagging, and every platform's packages. Each keeps the same name in every release, so
+# GitHub's /releases/latest/download/<name> always points at the newest one.
 ci_release() {
   local tag="${RELEASE_TAG:?Run ci-release from the Release workflow.}"
-  [[ -f "$APPIMAGE" ]] || die "Expected $APPIMAGE after the build."
+  local asset files=()
+  for asset in "${ASSETS[@]}"; do
+    [[ -f "$ASSETS_DIR/$asset" ]] || die "Expected $ASSETS_DIR/$asset after the builds."
+    files+=("$ASSETS_DIR/$asset")
+  done
   scripts/changelog.sh section "$tag" > RELEASE_NOTES.md
   [[ -s RELEASE_NOTES.md ]] || echo "CHANGELOG.md has no section for $tag, so the release has no notes." >&2
-  gh release create "$tag" --title "Viper Music $tag" --notes-file RELEASE_NOTES.md "$APPIMAGE"
+  gh release create "$tag" --title "Viper Music $tag" --notes-file RELEASE_NOTES.md "${files[@]}"
 }
 
 # Publishes a release's notes again from CHANGELOG.md, for a fix made after the release.

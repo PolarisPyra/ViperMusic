@@ -4,14 +4,14 @@ name: Release
 # has a Changelog: paragraph for users, it keeps one "Release vYY.M.N" pull request up to date: the
 # next version and its notes, one commit on top of the commit the checks passed on. Merging that
 # pull request with a merge commit releases it: the run after the merge tags it, builds the Linux
-# AppImage, and creates the GitHub release with the tag's notes and the AppImage, which installed
-# copies update to. A tag pushed by `scripts/release.sh` is built and published the same way.
+# AppImage, the macOS app, and the Windows executable and installer, and creates the GitHub release
+# with the tag's notes and those packages, which installed copies update to. A tag pushed by `scripts/release.sh` is built and published the same way.
 # scripts/release.sh does the work, and docs/release.md explains it.
 #
 # A push that fails the checks changes nothing; the next push that passes brings the pull request
 # up to date.
 #
-# Run it by hand (Actions → Release → Run workflow) to build the AppImage without publishing
+# Run it by hand (Actions → Release → Run workflow) to build every package without publishing
 # anything, to try a change to the build before releasing.
 #
 # Actions are pinned to commits, so a moved tag can't change what runs. The comment after each
@@ -107,18 +107,42 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           scripts/release.sh ci-pr
 
-  appimage:
-    # Built on the oldest Ubuntu runner still available, so the AppImage links against an older
-    # glibc and runs on newer distributions too.
+  build:
+    name: build (${{ matrix.name }})
     needs: cut
     # A tag, a release this run tagged, or a build by hand without publishing.
     if: >-
       !cancelled() && !failure() && (github.event_name == 'push'
       || github.event_name == 'workflow_dispatch' || needs.cut.outputs.tag != '')
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    permissions:
-      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu runner still available, so the AppImage links against an older glibc
+          # and runs on newer distributions too.
+          - name: Linux
+            os: ubuntu-22.04
+            package: appimage
+            assets: target/appimage/Viper-Music-x86_64.AppImage
+          # Apple silicon; the build adds the Intel half of the universal app.
+          - name: macOS
+            os: macos-14
+            package: macos
+            targets: x86_64-apple-darwin
+            assets: |
+              target/macos/Viper-Music-macOS.zip
+              target/macos/Viper-Music-macOS.dmg
+          - name: Windows
+            os: windows-2022
+            package: windows
+            assets: |
+              target/windows/Viper-Music-x86_64.exe
+              target/windows/Viper-Music-Setup-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     env:
       # linuxdeploy is itself an AppImage; this lets it run without FUSE.
       APPIMAGE_EXTRACT_AND_RUN: 1
@@ -130,11 +154,20 @@ jobs:
           ref: ${{ needs.cut.outputs.tag || github.ref }}
 
       - uses: ./.github/actions/setup
+        with:
+          rust-targets: ${{ matrix.targets }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: release-linux
+          shared-key: release-${{ matrix.package }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          if [[ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+            choco install innosetup --no-progress -y
+          fi
 
       # A tag pushed without `scripts/release.sh` still builds with its own version.
       - name: Set the version from the tag
@@ -145,16 +178,40 @@ jobs:
         env:
           # Compiled in by build.rs; without it the build has no Discord Rich Presence.
           DISCORD_APPLICATION_ID: ${{ secrets.DISCORD_APPLICATION_ID }}
-        run: scripts/build.sh appimage
+        run: scripts/build.sh ${{ matrix.package }}
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: viper-appimage
-          path: target/appimage/Viper-Music-x86_64.AppImage
+          name: viper-${{ matrix.package }}
+          path: ${{ matrix.assets }}
+          if-no-files-found: error
+
+  # Publishes the release once every platform has built, so a release never lacks a platform's
+  # package, which installed copies on that platform update from.
+  publish:
+    needs: [cut, build]
+    if: >-
+      !cancelled() && !failure() && (github.event_name == 'push' || needs.cut.outputs.tag != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.cut.outputs.tag || (github.ref_type == 'tag' && github.ref_name || '') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.cut.outputs.tag || github.ref }}
+
+      - name: Download the packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: viper-*
+          path: target/release-assets
+          merge-multiple: true
 
       - name: Create the GitHub release
-        if: env.RELEASE_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh ci-release

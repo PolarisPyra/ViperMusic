@@ -1,10 +1,11 @@
 name: CI
 
-# Checks every push to main, every pull request, and a run started by hand, with what
-# `scripts/release.sh` checks before a release: Clippy. It runs on the Ubuntu the AppImage is built
-# on, so a Linux build problem shows here rather than at release. When a push to main passes, the
-# Release workflow starts: it updates the release pull request, or tags and publishes a release
-# whose pull request was just merged.
+# Checks every push to main, every pull request, and a run started by hand on Linux, macOS, and
+# Windows: Clippy, as `scripts/release.sh` checks before a release, the tests, and a launch of the
+# app that fails if it does not stay running. Linux runs on the Ubuntu the AppImage is built on, so
+# a Linux build problem shows here rather than at release. When a push to main passes, the Release
+# workflow starts: it updates the release pull request, or tags and publishes a release whose pull
+# request was just merged.
 #
 # Actions are pinned to commits; the comment after each names the version it was.
 
@@ -25,8 +26,26 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    name: check (${{ matrix.name }})
+    strategy:
+      # One platform failing should not hide whether the others pass.
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-22.04
+            app: target/debug/viper
+          - name: macOS
+            os: macos-14
+            app: target/debug/viper
+          - name: Windows
+            os: windows-2022
+            app: target/debug/viper.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -42,3 +61,11 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --all-targets
+
+      - name: Tests
+        run: cargo test
+
+      - name: Launch the app
+        run: |
+          cargo build
+          scripts/smoke.sh ${{ matrix.app }}

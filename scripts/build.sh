@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Builds Viper Music. `appimage` writes Viper-Music-x86_64.AppImage. `install` builds the AppImage
-# and installs it as $PREFIX/bin/viper (default ~/.local) with its icon and a launcher. The app
-# updates that file in place from the GitHub releases.
+# Builds Viper Music's release packages. On Linux, `appimage` writes Viper-Music-x86_64.AppImage and
+# `install` builds the AppImage and installs it as $PREFIX/bin/viper (default ~/.local) with its icon
+# and a launcher. On macOS, `macos` writes a universal app as a zip and a disk image. On Windows (Git
+# Bash), `windows` writes the standalone .exe and, with Inno Setup, an installer. Every package
+# updates itself in place from the GitHub releases.
 #
-# Usage: scripts/build.sh appimage | install
+# Usage: scripts/build.sh appimage | install | macos | windows
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,11 +18,15 @@ die() {
 
 usage() {
   cat <<'EOF'
-Usage: scripts/build.sh appimage | install
+Usage: scripts/build.sh appimage | install | macos | windows
 
   appimage  Build target/appimage/Viper-Music-x86_64.AppImage
   install   Build the AppImage and install it under $PREFIX (default ~/.local): bin/viper,
             the icon, and share/applications/viper.desktop
+  macos     Build target/macos/Viper-Music-macOS.zip and Viper-Music-macOS.dmg, holding a
+            universal (Apple silicon and Intel) Viper Music.app
+  windows   Build target/windows/Viper-Music-x86_64.exe and, when Inno Setup is installed,
+            target/windows/Viper-Music-Setup-x86_64.exe
 EOF
 }
 
@@ -140,9 +146,100 @@ refresh_caches() {
   fi
 }
 
+# Builds a universal Viper Music.app, signs it ad hoc so it runs on Apple silicon, and packs it as
+# the zip the app updates itself from and a disk image for first installs.
+build_macos() {
+  require_tools cargo lipo codesign ditto hdiutil iconutil sips
+  [[ "$(uname -s)" == Darwin ]] || die "macOS packages build on macOS."
+
+  local out_dir="$repo_root/target/macos"
+  local app="$out_dir/Viper Music.app"
+  local targets=(aarch64-apple-darwin x86_64-apple-darwin)
+  local target binaries=()
+  for target in "${targets[@]}"; do
+    if command -v rustup > /dev/null; then
+      rustup target add "$target" > /dev/null
+    fi
+    # Only release packages update themselves; see src/platform/package.rs.
+    VIPER_SELF_UPDATE=1 cargo build --profile dist --target "$target"
+    binaries+=("target/$target/dist/viper")
+  done
+
+  rm -rf "$out_dir"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  lipo -create -output "$app/Contents/MacOS/viper" "${binaries[@]}"
+  sed "s|@VERSION@|$version|g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+  make_icns "$app/Contents/Resources/viper.icns"
+  codesign --force --sign - --timestamp=none "$app"
+
+  # ditto keeps the bundle's permissions and signature, which zip does not.
+  ditto -c -k --keepParent "$app" "$out_dir/Viper-Music-macOS.zip"
+  local staging="$out_dir/dmg"
+  mkdir -p "$staging"
+  cp -R "$app" "$staging/"
+  ln -s /Applications "$staging/Applications"
+  hdiutil create -quiet -volname "Viper Music" -srcfolder "$staging" -ov -format UDZO \
+    "$out_dir/Viper-Music-macOS.dmg"
+  rm -rf "$staging"
+  echo "App: $out_dir/Viper-Music-macOS.zip"
+  echo "Disk image: $out_dir/Viper-Music-macOS.dmg"
+}
+
+# Writes the app icon in every size macOS asks for, from the 512 px logo.
+make_icns() {
+  local icns="$1"
+  local iconset
+  iconset="$(mktemp -d)/viper.iconset"
+  mkdir -p "$iconset"
+  local size
+  for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" assets/logo.png --out "$iconset/icon_${size}x${size}.png" > /dev/null
+    if ((size < 512)); then
+      sips -z $((size * 2)) $((size * 2)) assets/logo.png \
+        --out "$iconset/icon_${size}x${size}@2x.png" > /dev/null
+    fi
+  done
+  iconutil -c icns "$iconset" -o "$icns"
+  rm -rf "$(dirname "$iconset")"
+}
+
+# Builds the standalone .exe the app updates itself from, and the installer when Inno Setup's
+# compiler is available.
+build_windows() {
+  require_tools cargo
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) ;;
+    *) die "Windows packages build on Windows, from Git Bash." ;;
+  esac
+
+  local out_dir="$repo_root/target/windows"
+  local exe="$out_dir/Viper-Music-x86_64.exe"
+  # Only release packages update themselves; see src/platform/package.rs.
+  VIPER_SELF_UPDATE=1 cargo build --profile dist
+  rm -rf "$out_dir"
+  mkdir -p "$out_dir"
+  cp target/dist/viper.exe "$exe"
+  echo "Executable: $exe"
+
+  local iscc
+  iscc="$(command -v iscc || command -v ISCC.exe || true)"
+  if [[ -z "$iscc" && -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+    iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+  fi
+  if [[ -z "$iscc" ]]; then
+    echo "Inno Setup is not installed, so no installer was built."
+    return
+  fi
+  "$iscc" -Q "-DVersion=$version" "-DSource=$(cygpath -w "$exe")" "-O$(cygpath -w "$out_dir")" \
+    packaging/windows/viper.iss
+  echo "Installer: $out_dir/Viper-Music-Setup-x86_64.exe"
+}
+
 case "${1:-}" in
   appimage) build_appimage ;;
   install) install_app ;;
+  macos) build_macos ;;
+  windows) build_windows ;;
   -h | --help) usage ;;
   *)
     usage >&2

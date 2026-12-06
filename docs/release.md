@@ -6,7 +6,8 @@ GitHub Actions workflows.
 ## Overview
 
 ```
-CI workflow (GitHub Actions)            every push to main and every pull request: Clippy
+CI workflow (GitHub Actions)            every push to main and every pull request, on Linux, macOS, and
+                                        Windows: Clippy, the tests, and a launch of the app
         │ passed, on main
         ▼
 Release workflow                        after each push to main that passed
@@ -15,7 +16,8 @@ Release workflow                        after each push to main that passed
   │                 (you merge it with a merge commit; that push starts this workflow again)
   ├─ cut          yes: tag v26.11.0 on the release commit, push the tag
   │                 (or: scripts/release.sh bump on your machine, which pushes a tag and starts the step below)
-  └─ appimage     build the AppImage, create the GitHub release with the tag's notes and the AppImage
+  ├─ build        on each platform: the AppImage, the macOS app (zip and dmg), the Windows .exe and installer
+  └─ publish      once all three built: create the GitHub release with the tag's notes and every package
         │
         ▼
 Installed copies                        check the latest GitHub release every hour and update in place
@@ -26,9 +28,12 @@ Installed copies                        check the latest GitHub release every ho
 | `scripts/release.sh` | Cuts a release, in CI or on your machine, and publishes it in CI |
 | `scripts/set-version.sh` | Writes a version into `Cargo.toml` and `Cargo.lock` |
 | `scripts/changelog.sh` | Checks commit messages, writes each release's notes from them, and reads and writes `CHANGELOG.md` |
-| `.github/workflows/ci.yml` | Checks every push to `main` and every pull request, and runs by hand |
-| `.github/workflows/release.yml` | Keeps the release pull request up to date, tags it once merged, builds the AppImage, and publishes the release |
+| `scripts/build.sh` | Builds each platform's packages: `appimage`, `macos`, `windows` |
+| `scripts/smoke.sh` | Starts a built app and fails if it exits on its own; CI runs it on each platform |
+| `.github/workflows/ci.yml` | Checks every push to `main` and every pull request on Linux, macOS, and Windows, and runs by hand |
+| `.github/workflows/release.yml` | Keeps the release pull request up to date, tags it once merged, builds every platform's packages, and publishes the release |
 | `.github/actions/setup` | The runner setup both workflows share: Linux packages and Rust |
+| `packaging/` | The Linux launcher, the macOS `Info.plist`, and the Windows installer script |
 | `docs/changelog-style.md` | The rules for changelog entries |
 
 `scripts/release.sh --help` lists its commands.
@@ -107,8 +112,19 @@ request was last updated, without their notes. The merge is a push to `main`, so
 when it passes the Release workflow sees `main` carries a version with no tag yet (`ci-plan`) and:
 
 1. Tags the commit that set the version and pushes the tag (`scripts/release.sh ci-tag`).
-2. Builds the AppImage and creates the GitHub release `Viper Music v26.11.0` with the notes and
-   `Viper-Music-x86_64.AppImage` (`scripts/release.sh ci-release`).
+2. Builds each platform's packages, and once all of them have built, creates the GitHub release
+   `Viper Music v26.11.0` with the notes and the packages (`scripts/release.sh ci-release`):
+
+   | Package | For |
+   | --- | --- |
+   | `Viper-Music-x86_64.AppImage` | Linux; installed copies update from it |
+   | `Viper-Music-macOS.zip` | macOS, a universal app; installed copies update from it |
+   | `Viper-Music-macOS.dmg` | macOS, first installs |
+   | `Viper-Music-x86_64.exe` | Windows, standalone; installed copies update from it |
+   | `Viper-Music-Setup-x86_64.exe` | Windows, a per-user installer |
+
+   A release whose build failed on any platform is not published, so every platform always finds
+   its package in the latest release.
 3. Opens a new release pull request for anything pushed before the merge that the release left out.
 
 The repo has to let the workflow open pull requests (Settings → Actions → General → **Allow GitHub
@@ -130,7 +146,7 @@ questions, prints the link to the Release workflow's run, and ends. To follow th
 `scripts/release.sh watch 26.11.0`.
 
 To check the build without a release, run the Release workflow by hand from the Actions tab
-(**Run workflow**). It builds the AppImage as a workflow artifact and publishes nothing.
+(**Run workflow**). It builds every platform's packages as workflow artifacts and publishes nothing.
 
 ## Rules
 
